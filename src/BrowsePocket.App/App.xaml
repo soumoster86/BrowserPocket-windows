@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="BrowsePocket.App.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Pocket shapes: 12 / 20 / 24 px corners at 100% scale. -->
+            <CornerRadius x:Key="ControlCornerRadius">12</CornerRadius>
+            <CornerRadius x:Key="OverlayCornerRadius">20</CornerRadius>
+            <CornerRadius x:Key="PocketCardRadius">24</CornerRadius>
+
+            <!-- Toolbar icon buttons: quiet until hovered, at least 40 x 36 epx to hit. -->
+            <Style x:Key="NavButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="MinWidth" Value="40" />
+                <Setter Property="MinHeight" Value="36" />
+                <Setter Property="Padding" Value="8,4" />
+                <Setter Property="CornerRadius" Value="18" />
+            </Style>
+
+            <ResourceDictionary.ThemeDictionaries>
+                <!-- Dawn rose, the BrowsePocket accent (Android ui/theme/Theme.kt). -->
+                <ResourceDictionary x:Key="Light">
+                    <Color x:Key="SystemAccentColor">#9C3A66</Color>
+                    <Color x:Key="SystemAccentColorLight1">#B5527E</Color>
+                    <Color x:Key="SystemAccentColorLight2">#CF6E98</Color>
+                    <Color x:Key="SystemAccentColorLight3">#FFB0CC</Color>
+                    <Color x:Key="SystemAccentColorDark1">#7F2650</Color>
+                    <Color x:Key="SystemAccentColorDark2">#5F1137</Color>
+                    <Color x:Key="SystemAccentColorDark3">#3E0021</Color>
+                    <SolidColorBrush x:Key="PocketBackground" Color="#FFF8F9" />
+                    <SolidColorBrush x:Key="PocketSurface" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="PocketContainer" Color="#FFD9E4" />
+                    <SolidColorBrush x:Key="PocketOnContainer" Color="#3E0021" />
+                    <SolidColorBrush x:Key="PocketPrimary" Color="#9C3A66" />
+                    <SolidColorBrush x:Key="PocketOutline" Color="#E8D7DC" />
+                    <SolidColorBrush x:Key="PocketMuted" Color="#514347" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <Color x:Key="SystemAccentColor">#FFB0CC</Color>
+                    <Color x:Key="SystemAccentColorLight1">#FFC4D8</Color>
+                    <Color x:Key="SystemAccentColorLight2">#FFD9E4</Color>
+                    <Color x:Key="SystemAccentColorLight3">#FFECF1</Color>
+                    <Color x:Key="SystemAccentColorDark1">#E895B4</Color>
+                    <Color x:Key="SystemAccentColorDark2">#CF6E98</Color>
+                    <Color x:Key="SystemAccentColorDark3">#9C3A66</Color>
+                    <SolidColorBrush x:Key="PocketBackground" Color="#191113" />
+                    <SolidColorBrush x:Key="PocketSurface" Color="#21191C" />
+                    <SolidColorBrush x:Key="PocketContainer" Color="#7E294F" />
+                    <SolidColorBrush x:Key="PocketOnContainer" Color="#FFD9E4" />
+                    <SolidColorBrush x:Key="PocketPrimary" Color="#FFB0CC" />
+                    <SolidColorBrush x:Key="PocketOutline" Color="#514347" />
+                    <SolidColorBrush x:Key="PocketMuted" Color="#D5C2C6" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

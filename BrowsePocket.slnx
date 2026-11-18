@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BrowsePocket.App/BrowsePocket.App.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/BrowsePocket.Core/BrowsePocket.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BrowsePocket.Core.Tests/BrowsePocket.Core.Tests.csproj" />
+  </Folder>
+</Solution>

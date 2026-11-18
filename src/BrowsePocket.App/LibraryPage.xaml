@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="BrowsePocket.App.LibraryPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:BrowsePocket.App">
+
+    <Grid Background="{ThemeResource PocketBackground}">
+        <Grid MaxWidth="920" Padding="24,16,24,0" RowSpacing="12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Text="Library" Style="{StaticResource TitleTextBlockStyle}" />
+
+            <SelectorBar x:Name="Sections" Grid.Row="1" SelectionChanged="OnSectionChanged">
+                <SelectorBarItem x:Name="HistoryItem" Text="History" Tag="history" IsSelected="True" />
+                <SelectorBarItem x:Name="BookmarksItem" Text="Bookmarks" Tag="bookmarks" />
+                <SelectorBarItem x:Name="ReadingItem" Text="Reading list" Tag="reading" />
+                <SelectorBarItem x:Name="DownloadsItem" Text="Downloads" Tag="downloads" />
+            </SelectorBar>
+
+            <!-- Per-section tools: search, folder path, import and export. -->
+            <Grid Grid.Row="2" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="UpButton" Click="OnUp" Visibility="Collapsed" ToolTipService.ToolTip="Up one folder" AutomationProperties.Name="Up one folder">
+                    <FontIcon Glyph="&#xE74A;" FontSize="14" />
+                </Button>
+                <AutoSuggestBox x:Name="Search" Grid.Column="1" PlaceholderText="Search" QueryIcon="Find" TextChanged="OnSearchChanged"
+                                AutomationProperties.Name="Search the library" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="NewFolderButton" Content="New folder" Click="OnNewFolder" Visibility="Collapsed" />
+                    <Button x:Name="ImportButton" Content="Import…" Click="OnImport" Visibility="Collapsed" ToolTipService.ToolTip="Import a bookmarks HTML file from Edge, Chrome or Firefox" />
+                    <Button x:Name="ExportButton" Content="Export…" Click="OnExport" Visibility="Collapsed" ToolTipService.ToolTip="Export bookmarks as an HTML file" />
+                    <Button x:Name="ClearHistoryButton" Content="Clear history…" Click="OnClearHistory" Visibility="Collapsed" />
+                    <Button x:Name="ClearDownloadsButton" Content="Clear list" Click="OnClearDownloads" Visibility="Collapsed" />
+                </StackPanel>
+            </Grid>
+
+            <Grid Grid.Row="3">
+                <TextBlock x:Name="Empty" Opacity="0.7" Margin="4,8" Visibility="Collapsed" TextWrapping="Wrap" />
+                <ListView x:Name="Rows" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnRowClick" Padding="0,0,0,24">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:LibraryRow">
+                            <Grid ColumnSpacing="12" Padding="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.ColumnSpan="3" Text="{x:Bind Title}" Visibility="{x:Bind IsHeader}"
+                                           Style="{StaticResource BodyStrongTextBlockStyle}" Foreground="{ThemeResource PocketPrimary}" Margin="0,8,0,0" />
+                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Center" Visibility="{x:Bind IsItem}" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Visibility="{x:Bind IsItem}">
+                                    <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind Detail}" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" Visibility="{x:Bind IsItem}">
+                                    <Button Style="{StaticResource NavButton}" Tag="{x:Bind}" Click="OnEdit" Visibility="{x:Bind CanEdit}"
+                                            ToolTipService.ToolTip="Edit" AutomationProperties.Name="Edit">
+                                        <FontIcon Glyph="&#xE70F;" FontSize="14" />
+                                    </Button>
+                                    <Button Style="{StaticResource NavButton}" Tag="{x:Bind}" Click="OnMarkRead" Visibility="{x:Bind CanMarkRead}"
+                                            ToolTipService.ToolTip="Mark read or unread" AutomationProperties.Name="Mark read or unread">
+                                        <FontIcon Glyph="&#xE73E;" FontSize="14" />
+                                    </Button>
+                                    <Button Style="{StaticResource NavButton}" Tag="{x:Bind}" Click="OnDelete" Visibility="{x:Bind CanDelete}"
+                                            ToolTipService.ToolTip="Delete" AutomationProperties.Name="Delete">
+                                        <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <local:DownloadsList x:Name="DownloadsView" Visibility="Collapsed" />
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

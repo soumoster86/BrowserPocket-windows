@@ -1,0 +1,391 @@
+using BrowsePocket.Browser;
+using BrowsePocket.Data;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.Web.WebView2.Core;
+using Windows.Storage.Pickers;
+
+namespace BrowsePocket.App;
+
+/// <summary>
+/// Settings (FR-39): the Pocket cards for appearance, search, privacy, site settings, downloads,
+/// reader view, default browser, backup and restore, and the two-part About.
+/// </summary>
+public sealed partial class SettingsPage : UserControl
+{
+    private bool _loading;
+
+    public SettingsPage() => InitializeComponent();
+
+    public BrowserWindow? Owner { get; set; }
+
+    /// <summary>Reads every control's value from the current settings.</summary>
+    public void Refresh()
+    {
+        _loading = true;
+        try
+        {
+            var s = Engine.Settings;
+            ThemeChoice.SelectedIndex = s.Theme switch { "LIGHT" => 1, "DARK" => 2, _ => 0 };
+            var engines = Engine.Data.SearchEngines.All();
+            EngineChoice.ItemsSource = engines;
+            EngineChoice.SelectedItem = SearchEngine.Current(engines, s.SearchEngineId);
+            SuggestionsToggle.IsOn = s.SearchSuggestions;
+            BlockingToggle.IsOn = s.Blocking;
+            BannersToggle.IsOn = s.HideCookieBanners;
+            HttpsToggle.IsOn = s.HttpsOnly;
+            GpcToggle.IsOn = s.Gpc;
+            SmartScreenToggle.IsOn = s.SafeBrowsing;
+            ClearOnExitToggle.IsOn = s.ClearHistoryOnExit;
+            AskWhereToggle.IsOn = s.AskWhereToSave;
+            ReaderThemeChoice.SelectedItem = ReaderThemeChoice.Items.Contains(s.ReaderTheme) ? s.ReaderTheme : "Auto";
+            ReaderSize.Value = s.ReaderFontSize;
+            ReaderSerifToggle.IsOn = s.ReaderSerif;
+            BlockerStatus.Text = $"{Engine.Blocker.RuleCount:N0} blocking rules loaded. Lists update once a week.";
+            DownloadFolder.Text = $"Files are saved to {DownloadCenter.DownloadsFolder()}";
+            FillCustomEngines(engines);
+            FillSites();
+            FillDefaultBrowser();
+            FillAbout();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void FillCustomEngines(List<SearchEngine> engines)
+    {
+        CustomEngines.Children.Clear();
+        foreach (var engine in engines.Where(e => !e.IsBuiltIn))
+        {
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(new TextBlock { Text = $"{engine.Name} · {engine.SearchUrl}", VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            var remove = new Button { Content = "Remove" };
+            remove.Click += (_, _) =>
+            {
+                Engine.Data.SearchEngines.Delete(engine.Id);
+                if (Engine.Settings.SearchEngineId == engine.Id) Engine.UpdateSettings(s => s with { SearchEngineId = 1 });
+                Refresh();
+            };
+            Grid.SetColumn(remove, 1);
+            row.Children.Add(remove);
+            CustomEngines.Children.Add(row);
+        }
+    }
+
+    private void FillSites()
+    {
+        SiteList.Children.Clear();
+        var sites = Engine.Data.Sites.All();
+        ResetSitesButton.Visibility = sites.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (sites.Count == 0)
+        {
+            SiteList.Children.Add(new TextBlock { Text = "No site settings yet.", Opacity = 0.7 });
+            return;
+        }
+        foreach (var site in sites)
+        {
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var text = new StackPanel();
+            text.Children.Add(new TextBlock { Text = Urls.Short(site.Origin), TextTrimming = TextTrimming.CharacterEllipsis });
+            text.Children.Add(new TextBlock { Text = Summary(site), FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
+            row.Children.Add(text);
+            var reset = new Button { Content = "Reset", VerticalAlignment = VerticalAlignment.Center };
+            reset.Click += (_, _) =>
+            {
+                Engine.Data.Sites.Reset(site.Origin);
+                FillSites();
+            };
+            Grid.SetColumn(reset, 1);
+            row.Children.Add(reset);
+            SiteList.Children.Add(row);
+        }
+    }
+
+    private static string Summary(SiteSettings s)
+    {
+        var parts = new List<string>();
+        if (s.Blocking == false) parts.Add("Blocking off");
+        if (s.Javascript == false) parts.Add("JavaScript off");
+        if (s.Popups == true) parts.Add("Pop-ups allowed");
+        void Permission(string name, bool? value)
+        {
+            if (value != null) parts.Add($"{name} {(value.Value ? "allowed" : "blocked")}");
+        }
+        Permission("Camera", s.Camera);
+        Permission("Microphone", s.Microphone);
+        Permission("Location", s.Location);
+        Permission("Notifications", s.Notifications);
+        if (s.TextZoom is { } zoom && zoom != 100) parts.Add($"Text size {zoom}%");
+        return parts.Count == 0 ? "From the phone app" : string.Join(" · ", parts);
+    }
+
+    private void FillDefaultBrowser()
+    {
+        bool isDefault;
+        try
+        {
+            isDefault = DefaultBrowserService.IsDefault;
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException)
+        {
+            isDefault = false;
+        }
+        DefaultStatus.Text = isDefault ? "BrowsePocket is your default browser." : "BrowsePocket isn't your default browser.";
+        MakeDefaultButton.Visibility = isDefault ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void FillAbout()
+    {
+        var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.2.0";
+        AppVersion.Text = $"BrowsePocket {version} — features, design and blocking. Updated with the app{(DefaultBrowserService.IsPackaged ? " from the Microsoft Store" : "")}.";
+        string engine;
+        try
+        {
+            engine = CoreWebView2Environment.GetAvailableBrowserVersionString() ?? "not installed";
+        }
+        catch (Exception e) when (e is FileNotFoundException or System.Runtime.InteropServices.COMException)
+        {
+            engine = "not installed";
+        }
+        EngineVersion.Text = $"Microsoft Edge WebView2 {engine} — draws pages and fixes web security. Updated by Microsoft, separately.";
+        var last = Engine.Settings.LastBackup;
+        LastBackup.Text = last > 0 ? $"Last backup: {DateTimeOffset.FromUnixTimeMilliseconds(last).ToLocalTime():g}" : "No backup made on this PC yet.";
+    }
+
+    // ---- Handlers ------------------------------------------------------------------------------
+
+    private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        var theme = ThemeChoice.SelectedIndex switch { 1 => "LIGHT", 2 => "DARK", _ => "SYSTEM" };
+        Engine.UpdateSettings(s => s with { Theme = theme });
+    }
+
+    private void OnEngineChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || EngineChoice.SelectedItem is not SearchEngine engine) return;
+        Engine.UpdateSettings(s => s with { SearchEngineId = engine.Id });
+    }
+
+    private async void OnAddEngine(object sender, RoutedEventArgs e)
+    {
+        var name = EngineName.Text.Trim();
+        var url = EngineUrl.Text.Trim();
+        if (name.Length == 0 || !SearchEngine.IsValidTemplate(url))
+        {
+            if (Owner != null) await Owner.MessageAsync("Check the address", "Give the engine a name, and an http or https address with %s where the search words go.");
+            return;
+        }
+        var id = Engine.Data.SearchEngines.Add(name, url);
+        Engine.UpdateSettings(s => s with { SearchEngineId = id });
+        EngineName.Text = EngineUrl.Text = "";
+        Refresh();
+    }
+
+    private async void OnToggle(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var toggle = (ToggleSwitch)sender;
+        var on = toggle.IsOn;
+        if ((string)toggle.Tag == "smartscreen" && !on && Owner != null &&
+            !await Owner.ConfirmAsync("Turn off SmartScreen?", "BrowsePocket will no longer warn you about phishing sites and malware downloads.", "Turn off", "Keep it on"))
+        {
+            _loading = true;
+            toggle.IsOn = true;
+            _loading = false;
+            return;
+        }
+        Engine.UpdateSettings(s => (string)toggle.Tag switch
+        {
+            "suggestions" => s with { SearchSuggestions = on },
+            "blocking" => s with { Blocking = on },
+            "banners" => s with { HideCookieBanners = on },
+            "https" => s with { HttpsOnly = on },
+            "gpc" => s with { Gpc = on },
+            "smartscreen" => s with { SafeBrowsing = on },
+            "clearonexit" => s with { ClearHistoryOnExit = on },
+            "askwhere" => s with { AskWhereToSave = on },
+            "serif" => s with { ReaderSerif = on },
+            _ => s,
+        });
+    }
+
+    private void OnReaderThemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || ReaderThemeChoice.SelectedItem is not string theme) return;
+        Engine.UpdateSettings(s => s with { ReaderTheme = theme });
+    }
+
+    private void OnReaderSizeChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_loading) return;
+        var size = (int)e.NewValue;
+        Engine.UpdateSettings(s => s with { ReaderFontSize = size });
+    }
+
+    private async void OnResetSites(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null || !await Owner.ConfirmAsync("Reset all site settings?", "Every site goes back to your general settings.", "Reset", "Cancel")) return;
+        Engine.Data.Sites.Clear();
+        FillSites();
+    }
+
+    private async void OnClearData(object sender, RoutedEventArgs e)
+    {
+        if (Owner != null) await ClearBrowsingDataAsync(Owner);
+    }
+
+    private async void OnMakeDefault(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null) return;
+        if (!DefaultBrowserService.IsRegistered)
+        {
+            if (!await Owner.ConfirmAsync("Add BrowsePocket to Windows' browser list?",
+                    "Windows lists browsers that registered for web links. BrowsePocket adds itself for your account only, then opens Default apps so you can choose it.",
+                    "Continue", "Cancel"))
+                return;
+            try
+            {
+                DefaultBrowserService.Register();
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                await Owner.MessageAsync("Couldn't register BrowsePocket", ex.Message);
+                return;
+            }
+        }
+        await DefaultBrowserService.OpenSettingsAsync();
+    }
+
+    // ---- Backup and restore (FR-38) ---------------------------------------------------------
+
+    private async void OnBackup(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null) return;
+        var password = BackupPassword.Password;
+        if (password.Length is > 0 and < BackupFile.MinPassword)
+        {
+            await Owner.MessageAsync("Password too short", $"Use at least {BackupFile.MinPassword} characters, or leave it empty for a backup without a password.");
+            return;
+        }
+        var picker = new FileSavePicker { SuggestedFileName = $"BrowsePocket {DateTime.Now:yyyy-MM-dd}", SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+        picker.FileTypeChoices.Add("BrowsePocket backup", ["." + BackupFile.Extension]);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(Owner));
+        var file = await picker.PickSaveFileAsync();
+        if (file == null) return;
+        var history = BackupHistory.IsChecked == true;
+        var archives = BackupArchives.IsChecked == true;
+        var settings = Engine.Settings;
+        try
+        {
+            await Task.Run(() =>
+            {
+                using var output = File.Create(file.Path);
+                Engine.Data.Backup(output, settings, history, archives, password);
+            });
+            Engine.UpdateSettings(s => s with { LastBackup = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
+            BackupPassword.Password = "";
+            Owner.ShowNote($"Backed up to {file.Name}");
+            FillAbout();
+        }
+        catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException)
+        {
+            await Owner.MessageAsync("Backup failed", ex.Message);
+        }
+    }
+
+    private async void OnRestore(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null) return;
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+        picker.FileTypeFilter.Add("." + BackupFile.Extension);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(Owner));
+        var file = await picker.PickSingleFileAsync();
+        if (file == null) return;
+
+        var password = new PasswordBox { Header = "Password, if the backup has one" };
+        var mode = new RadioButtons { Header = "How to restore", SelectedIndex = 0, Items = { "Merge: keep what's here and add what's missing", "Replace: clear bookmarks, reading list and site settings first" } };
+        var dialog = new ContentDialog
+        {
+            Title = $"Restore {file.Name}?",
+            Content = new StackPanel { Spacing = 12, Width = 420, Children = { password, mode } },
+            PrimaryButtonText = "Restore",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        if (await Owner.ShowDialogAsync(dialog) != ContentDialogResult.Primary) return;
+        var replace = mode.SelectedIndex == 1;
+        var current = Engine.Settings;
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                using var input = File.OpenRead(file.Path);
+                return Engine.Data.Restore(input, password.Password, replace, current);
+            });
+            Engine.UpdateSettings(_ => result.Settings);
+            Owner.ShowNote($"Restored: {result.Bookmarks} bookmarks, {result.ReadingList} reading list items, {result.History} history entries added");
+            Refresh();
+        }
+        catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            await Owner.MessageAsync("Couldn't restore that backup", ex.Message);
+        }
+    }
+
+    // ---- Clear browsing data (FR-18) ---------------------------------------------------------
+
+    /// <summary>Clears chosen kinds of data for a time range, in BrowsePocket's database and in WebView2's normal profile.</summary>
+    public static async Task ClearBrowsingDataAsync(BrowserWindow owner)
+    {
+        var range = new ComboBox { Header = "Time range", SelectedIndex = 0, ItemsSource = new[] { "Last hour", "Last 24 hours", "Last 7 days", "All time" }, MinWidth = 200 };
+        var history = new CheckBox { Content = "History", IsChecked = true };
+        var cookies = new CheckBox { Content = "Cookies and site data (signs you out of most sites)", IsChecked = true };
+        var cache = new CheckBox { Content = "Cached images and files", IsChecked = true };
+        var downloads = new CheckBox { Content = "Downloads list (files stay on your PC)", IsChecked = false };
+        var dialog = new ContentDialog
+        {
+            Title = "Clear browsing data",
+            Content = new StackPanel { Spacing = 8, Width = 400, Children = { range, history, cookies, cache, downloads } },
+            PrimaryButtonText = "Clear",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await owner.ShowDialogAsync(dialog) != ContentDialogResult.Primary) return;
+        TimeSpan? span = range.SelectedIndex switch
+        {
+            0 => TimeSpan.FromHours(1),
+            1 => TimeSpan.FromDays(1),
+            2 => TimeSpan.FromDays(7),
+            _ => null,
+        };
+        if (history.IsChecked == true) Engine.Data.History.Clear(span);
+        if (downloads.IsChecked == true) Engine.Downloads.ClearFinished();
+
+        var kinds = (CoreWebView2BrowsingDataKinds)0;
+        if (cookies.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.AllSite;
+        if (cache.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage;
+        if (history.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.BrowsingHistory;
+        var profile = owner.IsPrivate ? null : Engine.NormalProfile;
+        if (kinds != 0 && profile != null)
+        {
+            try
+            {
+                if (span == null) await profile.ClearBrowsingDataAsync(kinds);
+                else await profile.ClearBrowsingDataAsync(kinds, DateTime.Now - span.Value, DateTime.Now.AddMinutes(1));
+            }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or ArgumentException)
+            {
+                Engine.Log($"Clear browsing data failed: {e.Message}");
+            }
+        }
+        owner.ShowNote("Browsing data cleared");
+    }
+}

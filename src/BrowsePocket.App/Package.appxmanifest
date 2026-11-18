@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The MSIX identity and integration of BrowsePocket for Windows (design doc 6.1-6.2).
+  Identity Name and Publisher are placeholders: Partner Center gives the real ones when the
+  app name is reserved, and the Store signs the uploaded package with them.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap5 rescap">
+
+  <Identity Name="SouMoster.BrowsePocket" Publisher="CN=SouMoster" Version="0.2.0.0" />
+
+  <Properties>
+    <DisplayName>BrowsePocket</DisplayName>
+    <PublisherDisplayName>SouMoster</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>A private web browser with built-in ad and tracker blocking. No account, no ads, no analytics.</Description>
+  </Properties>
+
+  <Dependencies>
+    <!-- Windows 10 22H2 (19045) and Windows 11; 19041 is the SDK contract that covers it. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
+      <uap:VisualElements
+        DisplayName="BrowsePocket"
+        Description="Private web browser"
+        BackgroundColor="#9C3A66"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="BrowsePocket" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#9C3A66" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <!-- Web links: these make BrowsePocket a choice in Settings > Default apps. -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="http">
+            <uap:DisplayName>BrowsePocket</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="https">
+            <uap:DisplayName>BrowsePocket</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+
+        <!-- Local web pages opened from File Explorer. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="webpages">
+            <uap:DisplayName>Web page</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.htm</uap:FileType>
+              <uap:FileType>.html</uap:FileType>
+              <uap:FileType>.shtml</uap:FileType>
+              <uap:FileType>.xht</uap:FileType>
+              <uap:FileType>.xhtml</uap:FileType>
+              <uap:FileType>.svg</uap:FileType>
+              <uap:FileType>.webp</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+
+        <!-- "browsepocket <address>" from Run, a terminal or a script. -->
+        <uap5:Extension Category="windows.appExecutionAlias">
+          <uap5:AppExecutionAlias>
+            <uap5:ExecutionAlias Alias="browsepocket.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <!-- Pages on the local network and localhost (routers, printers, development servers). -->
+    <Capability Name="privateNetworkClientServer" />
+    <rescap:Capability Name="runFullTrust" />
+    <!-- Only used when a site asks and the user allows it (FR-19); Windows privacy settings still apply. -->
+    <DeviceCapability Name="webcam" />
+    <DeviceCapability Name="microphone" />
+    <DeviceCapability Name="location" />
+  </Capabilities>
+</Package>

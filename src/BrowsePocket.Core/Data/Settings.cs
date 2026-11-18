@@ -1,0 +1,67 @@
+using System.Text.Json;
+
+namespace BrowsePocket.Data;
+
+/// <summary>
+/// The user's preferences. Names match the Android preference keys where the meaning is the same,
+/// so a backup carries them across; Windows-only ones would use a "win." prefix.
+/// </summary>
+public sealed record Settings
+{
+    public long SearchEngineId { get; init; } = 1;
+    public bool SearchSuggestions { get; init; }
+    public bool Blocking { get; init; } = true;
+    public bool HideCookieBanners { get; init; } = true;
+    public bool HttpsOnly { get; init; }
+    public bool SafeBrowsing { get; init; } = true;
+    public bool Gpc { get; init; } = true;
+    public string Theme { get; init; } = "SYSTEM";
+    /// <summary>Day, Sepia, Night or Auto (follows the app theme).</summary>
+    public string ReaderTheme { get; init; } = "Auto";
+    public int ReaderFontSize { get; init; } = 20;
+    public bool ReaderSerif { get; init; } = true;
+    /// <summary>Ask where to save each download instead of using the Downloads folder.</summary>
+    public bool AskWhereToSave { get; init; }
+    public bool ClearHistoryOnExit { get; init; }
+    public long LastBackup { get; init; }
+}
+
+/// <summary>A small JSON file, written atomically so a crash mid-write never leaves it half-written.</summary>
+public sealed class JsonStore<T>(string path) where T : class, new()
+{
+    private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+
+    public T Load()
+    {
+        try
+        {
+            return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? new T() : new T();
+        }
+        catch (Exception e) when (e is JsonException or IOException)
+        {
+            return new T();
+        }
+    }
+
+    public void Save(T value)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(value, Options));
+        File.Move(temp, path, overwrite: true);
+    }
+}
+
+/// <summary>The open normal windows and their tabs, for restore after a restart. Private windows are never saved.</summary>
+public sealed class Session
+{
+    public List<SessionWindow> Windows { get; set; } = [];
+}
+
+public sealed class SessionWindow
+{
+    public List<SessionTab> Tabs { get; set; } = [];
+    public int Selected { get; set; }
+}
+
+public sealed record SessionTab(string Url, string Title);
