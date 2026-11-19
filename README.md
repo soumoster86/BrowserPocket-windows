@@ -39,10 +39,22 @@ The development build runs unpackaged and keeps its data in `%LOCALAPPDATA%\Brow
 dotnet publish src/BrowsePocket.App -c Release -p:Platform=x64 -p:Packaged=true -r win-x64
 ```
 
-The package lands in `artifacts/msix/`. It is unsigned: the Microsoft Store signs what you upload. To
-sideload it, sign it with a certificate the PC trusts (set `AppxPackageSigningEnabled` and
-`PackageCertificateThumbprint`). Before submitting, replace the placeholder `Identity Name` and
-`Publisher` in `Package.appxmanifest` with the ones Partner Center gives.
+The package lands in `artifacts/msix/`. Without a certificate it is unsigned, which is what the
+Microsoft Store wants: it signs uploads itself. Before submitting, replace the placeholder
+`Identity Name` and `Publisher` in `Package.appxmanifest` with the ones Partner Center gives.
+
+To install it on your own PC (sideloading), sign it with a certificate whose subject matches the
+manifest's `Publisher` (`CN=SouMoster`), and trust that certificate on the PC:
+
+1. Create a test certificate in your personal store, once (PowerShell):
+   `New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=SouMoster" -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3","2.5.29.19={text}")`
+2. Build signed: add `-p:PackageCertificateThumbprint=<thumbprint>` to the publish command.
+3. Trust it, once, in an administrator PowerShell, with the exported `.cer`:
+   `Import-Certificate -FilePath BrowsePocket-test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople`
+4. Install: `Add-AppxPackage <path to .msix>`.
+
+A test certificate is only for your own PCs. For direct downloads others install, use a real
+code-signing certificate (for example Azure Trusted Signing), whose subject then becomes the Publisher.
 
 The manifest declares `http`, `https`, the web-page file types and a `browsepocket` command alias,
 which is how a packaged browser appears in Settings › Apps › Default apps.
@@ -83,6 +95,56 @@ Built and checked in the running app:
 - Downloads panel (progress, pause, cancel, show in folder), Downloads folder or ask each time, a confirmation for program files, SmartScreen blocks shown as blocked.
 - Reader view with Day, Sepia and Night, text size and serif, scripts off.
 - Settings: theme, search engine and custom engines, privacy switches, SmartScreen, clear on exit, site settings, downloads, reader, default browser, backup and restore, About.
+- Memory (NFR-06): hidden tabs are suspended after 5 minutes and discarded after 30, and all at
+  once when Windows reports 90% memory in use. Private tabs, and tabs playing audio, loading or
+  downloading, are never discarded; showing a tab wakes or reloads it. With three heavy tabs,
+  WebView2's private memory went from 381 MB to 352 MB (two suspended) to 218 MB (two discarded).
+- Third-party cookies (FR-15): on by default, with a switch in Settings and a per-site exception in
+  the shield panel. WebView2 has no setting for it, so the DevTools Protocol command
+  `Network.setCookieControls` turns Chromium's own restriction on per tab, before the page's first
+  request. Checked against a test server: a cookie set by another site was not sent back when blocked,
+  and was sent when the site was excepted (three runs each, same result every time).
+- Find on page (FR-21): a Pocket bar (Ctrl+F, F3, Shift+F3, Esc) with a match count and match case.
+- Right-click menus (FR-30): Pocket items above WebView2's own: open a link in a new tab or a
+  private window, search for the selected text, open or copy an image's address.
+- Tabs (W-01, W-02): a right-click menu on each tab (reload, duplicate, move to a new window, close
+  others, close); dragging a tab out of the strip makes a window, and dropping it on another
+  BrowsePocket window moves it there. A moved tab is re-created from its address; private tabs only
+  move between private windows. Tabs show a hover preview (title, address, a picture of the page).
+- HTTPS-only (FR-16): when the secure page fails to load, a Pocket page offers the plain http address
+  for that host as a deliberate second step.
+- New-tab page (FR-08): pinned sites (right-click a tile to pin or unpin), then most-visited sites, and
+  a "Continue" card with tabs closed in this window.
+- Passwords (FR-42): a switch in Settings, off by default; never in private windows or backups.
+- Permissions (FR-19): autoplay joins camera, microphone, location and notifications in the shield panel.
+
+For tests, a debug build started with `BP_DATA_DIR=<folder>` uses that folder instead of
+`%LOCALAPPDATA%\BrowsePocket`, so tests never touch real data; `BP_TRACE=1` logs every exception as
+it is thrown.
+
+## Performance
+
+`tools/BlockerBench` measures the blocker with the EasyList and EasyPrivacy files the app downloaded
+(about 106,000 network rules):
+
+```bash
+dotnet run -c Release --project tools/BlockerBench
+```
+
+| Measure | Result | Target (NFR-04) |
+|---|---|---|
+| Index load (parse and build, off the UI thread) | 180–190 ms | ≤ 300 ms |
+| Lookup, 20,000 mixed requests | median 5.8 µs, p99 147 µs | median ≤ 100 µs |
+| Index memory | about 14 MB | — |
+
+In the running app (release build, `BP_LOG=1` writes the timings to `debug.log`), a local page with
+400 first-party images, the worst case because nothing is blocked early, loaded in a median 523 ms
+with blocking on and 525 ms with it off. The request handler took about 36 µs per request on the UI
+thread (15 µs with blocking off), so the design's 5% page-load limit holds and the risk in design
+section 10 is retired for now. Real sites with more varied addresses still need a check.
+
+For testing the memory policy, a debug build started with `BP_FAST_TABS=30` runs its clock 30 times
+faster (5 minutes becomes 10 seconds).
 
 Not verified yet:
 
@@ -90,6 +152,11 @@ Not verified yet:
 - The default-browser registration (registry writes and the Default apps page) hasn't been exercised on this PC.
 - Permission prompts and the SmartScreen download block haven't been triggered by a real site.
 - Pop-ups opened by a real mouse click haven't been tried.
+- Tab drag-and-drop (tear-off and moving between windows) and the hover preview weren't confirmed
+  with real mouse input: synthetic mouse events don't start a real drag or show tooltips. Moving a
+  tab to a new window from its menu, which uses the same code, was confirmed.
+- Autoplay depends on WebView2 raising an autoplay permission request; no real site has been tried.
+- Saving passwords has not been tried with a real sign-in form.
 
 Known gaps:
 

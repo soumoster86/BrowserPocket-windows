@@ -17,10 +17,12 @@
         <!-- Tab strip in the title bar (W-01). Tab content is not hosted by the TabView: every
              WebView2 lives in ContentHostGrid, so switching tabs never re-creates a page. -->
         <TabView x:Name="Tabs" Grid.Row="0"
-                 IsAddTabButtonVisible="True" CanReorderTabs="True" CanDragTabs="False"
+                 IsAddTabButtonVisible="True" CanReorderTabs="True" CanDragTabs="True"
                  TabWidthMode="Equal" CloseButtonOverlayMode="OnPointerOver"
                  AddTabButtonClick="OnAddTabClick" TabCloseRequested="OnTabCloseRequested"
-                 SelectionChanged="OnTabSelectionChanged">
+                 SelectionChanged="OnTabSelectionChanged"
+                 TabDragStarting="OnTabDragStarting" TabDroppedOutside="OnTabDroppedOutside"
+                 TabStripDragOver="OnTabStripDragOver" TabStripDrop="OnTabStripDrop" TabItemsChanged="OnTabItemsChanged">
             <TabView.TabStripHeader>
                 <StackPanel x:Name="PrivateBadge" Orientation="Horizontal" Spacing="6" Margin="12,0,4,0" VerticalAlignment="Center" Visibility="Collapsed">
                     <FontIcon Glyph="&#xE72E;" FontSize="14" />
@@ -176,19 +178,30 @@
                                Foreground="{ThemeResource PocketMuted}"
                                Text="Ads and trackers are blocked. Your history and bookmarks stay on this PC." />
                     <GridView x:Name="TopSites" HorizontalAlignment="Center" SelectionMode="None" IsItemClickEnabled="True"
-                              ItemClick="OnTopSiteClick" AutomationProperties.Name="Most visited sites">
+                              ItemClick="OnTopSiteClick" RightTapped="OnTopSitesRightTapped" AutomationProperties.Name="Pinned and most visited sites">
                         <GridView.ItemTemplate>
                             <DataTemplate x:DataType="local:TileRow">
                                 <Border Width="140" Height="76" Padding="12,10" CornerRadius="16" Background="{ThemeResource PocketSurface}"
                                         BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
                                     <StackPanel Spacing="2">
-                                        <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <Grid>
+                                            <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,18,0" />
+                                            <FontIcon Glyph="{x:Bind PinMark}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Top" Foreground="{ThemeResource PocketPrimary}" />
+                                        </Grid>
                                         <TextBlock Text="{x:Bind Host}" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>
                         </GridView.ItemTemplate>
                     </GridView>
+                    <!-- "Continue": tabs closed in this window. -->
+                    <Border x:Name="ContinueCard" Visibility="Collapsed" Padding="16,12" CornerRadius="20" Background="{ThemeResource PocketSurface}"
+                            BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Continue where you left off" FontWeight="SemiBold" Foreground="{ThemeResource PocketPrimary}" />
+                            <StackPanel x:Name="ContinueList" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
@@ -224,7 +237,29 @@
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button x:Name="ErrorReload" Content="Reload" Style="{StaticResource AccentButtonStyle}" Click="OnReload" />
                         <Button x:Name="ErrorBack" Content="Back to safety" Click="OnBack" />
+                        <Button x:Name="ErrorContinue" Content="Continue to the http page" Click="OnContinueInsecure" Visibility="Collapsed" />
                     </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Find on page (FR-21): a Pocket bar with a match count, over the top right of the page. -->
+            <Border x:Name="FindBar" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,24,0"
+                    Padding="10,6" CornerRadius="20" Background="{ThemeResource PocketSurface}"
+                    BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBox x:Name="FindBox" Width="220" PlaceholderText="Find on page" CornerRadius="14"
+                             AutomationProperties.Name="Find on page" TextChanged="OnFindTextChanged" KeyDown="OnFindKeyDown" />
+                    <TextBlock x:Name="FindCount" VerticalAlignment="Center" MinWidth="64" TextAlignment="Center" Opacity="0.8" />
+                    <ToggleButton x:Name="FindCase" Content="Aa" Click="OnFindOptionChanged" ToolTipService.ToolTip="Match case" AutomationProperties.Name="Match case" />
+                    <Button Style="{StaticResource NavButton}" Click="OnFindPrevious" ToolTipService.ToolTip="Previous match (Shift+Enter)" AutomationProperties.Name="Previous match">
+                        <FontIcon Glyph="&#xE70E;" FontSize="14" />
+                    </Button>
+                    <Button Style="{StaticResource NavButton}" Click="OnFindNext" ToolTipService.ToolTip="Next match (Enter)" AutomationProperties.Name="Next match">
+                        <FontIcon Glyph="&#xE70D;" FontSize="14" />
+                    </Button>
+                    <Button Style="{StaticResource NavButton}" Click="OnFindClose" ToolTipService.ToolTip="Close (Esc)" AutomationProperties.Name="Close find">
+                        <FontIcon Glyph="&#xE711;" FontSize="14" />
+                    </Button>
                 </StackPanel>
             </Border>
 

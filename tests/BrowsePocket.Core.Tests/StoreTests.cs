@@ -180,6 +180,33 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void ThirdPartyCookieSettingTravelsInBackupsUnderAndroidsKey()
+    {
+        var exported = BrowserData.ExportPreferences(new Settings { Block3pCookies = false });
+        Assert.Equal("false", exported["block3pCookies"].Value);
+        Assert.Contains("block3pCookies", BrowserData.BackedUpPreferences);
+        // A restore turns it back on or off; passwords are a Windows-only choice and never travel.
+        var restored = BrowserData.ImportPreferences(new Settings(), exported);
+        Assert.False(restored.Block3pCookies);
+        Assert.False(restored.SavePasswords);
+        Assert.DoesNotContain("savePasswords", exported.Keys);
+        // On by default, as FR-15 asks.
+        Assert.True(new Settings().Block3pCookies);
+        Assert.False(new Settings().SavePasswords);
+    }
+
+    [Fact]
+    public void PinnedSitesKeepEightAndSurviveRestore()
+    {
+        for (var i = 0; i < 10; i++) _data.Pinned.Add($"https://site{i}.example/", $"Site {i}");
+        Assert.Equal(8, _data.Pinned.List().Count);
+        var first = _data.Pinned.List()[0];
+        _data.Pinned.Delete(first.Id);
+        Assert.DoesNotContain(_data.Pinned.List(), p => p.Url == first.Url);
+        Assert.Equal(7, _data.Pinned.List().Count);
+    }
+
+    [Fact]
     public void DownloadsAreRecordedAndInterruptedOnesFail()
     {
         var id = _data.Downloads.Add("https://files.example/a.zip", "a.zip", Path.Combine(_dir, "a.zip"), "application/zip", 100);

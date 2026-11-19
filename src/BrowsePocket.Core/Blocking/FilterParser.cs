@@ -36,11 +36,15 @@ public static class FilterParser
     {
         var line = raw.Trim();
         if (line.Length == 0 || line[0] == '!' || line[0] == '[') return null;
-        if (line.Contains("#?#") || line.Contains("#$#") || line.Contains("#%#") || line.Contains("#@?#") || line.Contains("#@$#")) return null;
-        var exceptionAt = line.IndexOf("#@#", StringComparison.Ordinal);
-        if (exceptionAt >= 0) return Cosmetic(line[..exceptionAt], line[(exceptionAt + 3)..], true);
-        var hideAt = line.IndexOf("##", StringComparison.Ordinal);
-        if (hideAt >= 0) return Cosmetic(line[..hideAt], line[(hideAt + 2)..], false);
+        // Most lines are network rules with no '#': skip the cosmetic checks for them.
+        if (line.Contains('#'))
+        {
+            if (line.Contains("#?#") || line.Contains("#$#") || line.Contains("#%#") || line.Contains("#@?#") || line.Contains("#@$#")) return null;
+            var exceptionAt = line.IndexOf("#@#", StringComparison.Ordinal);
+            if (exceptionAt >= 0) return Cosmetic(line[..exceptionAt], line[(exceptionAt + 3)..], true);
+            var hideAt = line.IndexOf("##", StringComparison.Ordinal);
+            if (hideAt >= 0) return Cosmetic(line[..hideAt], line[(hideAt + 2)..], false);
+        }
         return Network(line);
     }
 
@@ -173,8 +177,14 @@ public static class FilterParser
         if (body.EndsWith('*')) endAnchor = false;
         var pattern = body.Trim('*');
         // A rule that matches every address is only safe when it is limited to named sites.
-        if (pattern.Replace("*", "").Replace("^", "").Length < 2 && include.Count == 0) return null;
-        if (pattern.Any(char.IsWhiteSpace)) return null;
+        // One pass, no allocations: these checks run for every one of ~100,000 rules at start-up.
+        var literal = 0;
+        foreach (var c in pattern)
+        {
+            if (char.IsWhiteSpace(c)) return null;
+            if (c is not ('*' or '^')) literal++;
+        }
+        if (literal < 2 && include.Count == 0) return null;
         return new NetworkRule(pattern, hostAnchor, startAnchor, endAnchor, mask, thirdParty, include, exclude, exception);
     }
 

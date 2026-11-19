@@ -25,11 +25,16 @@ public sealed class SuggestionRow(Suggestion suggestion)
 }
 
 /// <summary>A most-visited tile on the new-tab page.</summary>
-public sealed class TileRow(string title, string url)
+public sealed class TileRow(string title, string url, long pinnedId = 0)
 {
     public string Title { get; } = title;
     public string Url { get; } = url;
+    /// <summary>The pinned_sites row when the user pinned it; 0 for a most-visited tile.</summary>
+    public long PinnedId { get; } = pinnedId;
+    public bool IsPinned => PinnedId != 0;
     public string Host => Urls.DisplayHost(Url);
+    /// <summary>A pin mark on pinned tiles, so they read differently from most-visited ones.</summary>
+    public string PinMark => IsPinned ? "" : "";
 }
 
 /// <summary>
@@ -110,7 +115,11 @@ public sealed partial class BrowserWindow : Window
         if (!IsPrivate) ApplyTheme();
         foreach (var tab in _tabs)
         {
-            if (tab.Core is { } core) core.Settings.IsReputationCheckingRequired = Engine.Settings.SafeBrowsing;
+            if (tab.Core is { } core)
+            {
+                tab.ApplyPrivacySettings(core);
+                _ = tab.ApplyCookiePolicyAsync(core);
+            }
         }
         UpdateToolbar();
     }
@@ -126,11 +135,12 @@ public sealed partial class BrowserWindow : Window
 
     // ---- Tabs ----------------------------------------------------------------------------
 
-    public BrowserTab OpenTab(string? url, bool select, BrowserTab? opener = null, string? title = null)
+    public BrowserTab OpenTab(string? url, bool select, BrowserTab? opener = null, string? title = null, int? at = null)
     {
         var tab = new BrowserTab(this, IsPrivate, url, title);
+        tab.Item.ContextFlyout = BuildTabMenu(tab);
         tab.Changed += OnTabChanged;
-        var index = opener != null ? _tabs.IndexOf(opener) + 1 : _tabs.Count;
+        var index = at is { } position ? Math.Clamp(position, 0, _tabs.Count) : opener != null ? _tabs.IndexOf(opener) + 1 : _tabs.Count;
         _tabs.Insert(index, tab);
         Tabs.TabItems.Insert(index, tab.Item);
         if (select) Tabs.SelectedItem = tab.Item;
@@ -151,11 +161,37 @@ public sealed partial class BrowserWindow : Window
     }
 
     /// <summary>
+    /// Applies the memory policy (NFR-06) to this window's tabs: hidden ones are suspended, then
+    /// discarded. The selected tab of a minimized window counts as hidden too.
+    /// </summary>
+    public async Task TidyTabsAsync(bool lowMemory, double timeScale)
+    {
+        var minimized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        foreach (var tab in _tabs.ToList())
+        {
+            var visible = tab == _current && !minimized;
+            var snapshot = tab.Snapshot(visible);
+            snapshot = snapshot with { HiddenFor = TimeSpan.FromTicks((long)(snapshot.HiddenFor.Ticks * timeScale)) };
+            switch (TabLifecycle.Decide(snapshot, lowMemory))
+            {
+                case TabAction.Suspend:
+                    if (await tab.SuspendAsync()) Engine.Log($"Suspended tab {Urls.DisplayHost(tab.Url)}");
+                    break;
+                case TabAction.Discard:
+                    tab.Discard(ContentHostGrid);
+                    Engine.Log($"Discarded tab {Urls.DisplayHost(tab.Url)}");
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
     /// The page changed by some other way than typing (a shortcut, a tab switch, a link in the
     /// library): the address bar stops editing, so it shows the new page instead of old typing.
     /// </summary>
     private void LeaveOmnibox()
     {
+        CloseFind();
         _remoteSuggestions?.Cancel();
         Omnibox.IsSuggestionListOpen = false;
         Omnibox.ItemsSource = null;
@@ -167,6 +203,131 @@ public sealed partial class BrowserWindow : Window
     {
         if (newTab || _current == null) OpenTab(url, select: true);
         else Navigate(_current, url, typed: false);
+    }
+
+    // ---- Moving tabs between windows (W-02) -----------------------------------------------------
+
+    /// <summary>The tab being dragged and the window it came from, while a drag is under way.</summary>
+    private static (BrowserTab Tab, BrowserWindow Source)? _drag;
+
+    private void OnTabDragStarting(TabView sender, TabViewTabDragStartingEventArgs args)
+    {
+        if (args.Tab.Tag is not BrowserTab tab) return;
+        _drag = (tab, this);
+        args.Data.Properties.Add("BrowsePocketTab", true);
+        args.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+    }
+
+    /// <summary>Another BrowsePocket window's tab may be dropped here, but a private tab only into a private window.</summary>
+    private void OnTabStripDragOver(object sender, DragEventArgs e)
+    {
+        if (_drag is { } drag && drag.Source != this && drag.Tab.IsPrivate == IsPrivate)
+            e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+    }
+
+    private void OnTabStripDrop(object sender, DragEventArgs e)
+    {
+        if (_drag is not { } drag || drag.Source == this || drag.Tab.IsPrivate != IsPrivate) return;
+        _drag = null;
+        // A tab can't move its WebView2 into another window, so it is re-created here from its address.
+        var index = InsertionIndex(e.GetPosition(Tabs).X);
+        drag.Source.RemoveForMove(drag.Tab);
+        OpenTab(drag.Tab.Url.Length > 0 ? drag.Tab.Url : null, select: true, title: drag.Tab.Title, at: index);
+        Activate();
+    }
+
+    /// <summary>Dropped on no tab strip: the tab leaves for a window of its own at the pointer.</summary>
+    private void OnTabDroppedOutside(TabView sender, TabViewTabDroppedOutsideEventArgs args)
+    {
+        var drag = _drag;
+        _drag = null;
+        // Already moved by another window's strip, or the only tab here (a new window would change nothing).
+        if (drag is not { } d || d.Source != this || args.Tab.Tag is not BrowserTab tab || !_tabs.Contains(tab) || _tabs.Count < 2) return;
+        var window = MoveToNewWindow(tab);
+        if (window != null) PlaceAtCursor(window);
+    }
+
+    /// <summary>Takes a tab out of this window into a new one, re-created from its address. Null when it is the only tab.</summary>
+    private BrowserWindow? MoveToNewWindow(BrowserTab tab)
+    {
+        if (_tabs.Count < 2 || !_tabs.Contains(tab)) return null;
+        var url = tab.Url;
+        var title = tab.Title;
+        RemoveForMove(tab);
+        return App.Current!.OpenWindow(IsPrivate, url.Length > 0 ? [url] : [], 0, [title]);
+    }
+
+    /// <summary>The menu on a tab (right-click): reload, duplicate, move to a new window, close others, close.</summary>
+    private MenuFlyout BuildTabMenu(BrowserTab tab)
+    {
+        var menu = new MenuFlyout();
+        void Add(string text, Action action, Func<bool>? enabled = null)
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+            menu.Opening += (_, _) => item.IsEnabled = enabled?.Invoke() ?? true;
+        }
+        Add("Reload", () => { if (tab == _current) tab.ReloadOrStop(); else { Tabs.SelectedItem = tab.Item; tab.ReloadOrStop(); } }, () => Urls.IsWeb(tab.Url));
+        Add("Duplicate tab", () => OpenTab(tab.Url.Length > 0 ? tab.Url : null, select: true, opener: tab, title: tab.Title), () => Urls.IsWeb(tab.Url));
+        Add("Move tab to new window", () => MoveToNewWindow(tab), () => _tabs.Count > 1);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        Add("Close other tabs", () => { foreach (var other in _tabs.Where(t => t != tab).ToList()) CloseTab(other); }, () => _tabs.Count > 1);
+        Add("Close tab", () => CloseTab(tab));
+        return menu;
+    }
+
+    private static void PlaceAtCursor(BrowserWindow window)
+    {
+        if (!GetCursorPos(out var point)) return;
+        // The tab strip sits near the window's top: put it under the pointer, not off to a corner.
+        window.AppWindow.Move(new Windows.Graphics.PointInt32(point.X - 160, point.Y - 24));
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Point32 { public int X, Y; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out Point32 point);
+
+    private int InsertionIndex(double x)
+    {
+        for (var i = 0; i < Tabs.TabItems.Count; i++)
+        {
+            if (Tabs.ContainerFromIndex(i) is not FrameworkElement item) continue;
+            var left = item.TransformToVisual(Tabs).TransformPoint(new Windows.Foundation.Point(0, 0)).X;
+            if (x < left + item.ActualWidth / 2) return i;
+        }
+        return _tabs.Count;
+    }
+
+    /// <summary>Takes a tab out of this window without remembering it as "recently closed". A window left empty closes.</summary>
+    private void RemoveForMove(BrowserTab tab)
+    {
+        var index = _tabs.IndexOf(tab);
+        if (index < 0) return;
+        tab.Changed -= OnTabChanged;
+        if (tab == _current) CloseReader();
+        tab.Close(ContentHostGrid);
+        _tabs.RemoveAt(index);
+        Tabs.TabItems.Remove(tab.Item);
+        if (_tabs.Count == 0)
+        {
+            Close();
+            return;
+        }
+        if (_current == tab) Tabs.SelectedIndex = Math.Min(index, _tabs.Count - 1);
+        SaveSession();
+    }
+
+    /// <summary>Dragging inside the strip reorders its items: the tab list follows, so Ctrl+Tab and the saved session match.</summary>
+    private void OnTabItemsChanged(TabView sender, Windows.Foundation.Collections.IVectorChangedEventArgs args)
+    {
+        var order = Tabs.TabItems.Select(i => (i as TabViewItem)?.Tag as BrowserTab).Where(t => t != null).ToList();
+        if (order.Count != _tabs.Count || order.SequenceEqual(_tabs)) return;
+        _tabs.Clear();
+        _tabs.AddRange(order!);
+        SaveSession();
     }
 
     private void CloseTab(BrowserTab tab)
@@ -197,10 +358,16 @@ public sealed partial class BrowserWindow : Window
     {
         var tab = (Tabs.SelectedItem as TabViewItem)?.Tag as BrowserTab;
         if (tab == null) return;
+        CloseFind();
         CloseReader();
         LeaveOmnibox();
-        _current?.Show(false);
+        var leaving = _current;
         _current = tab;
+        // A picture of the page we are leaving, for its hover preview (kept in memory only). It
+        // stays visible until the picture is taken; the new tab is shown after.
+        if (leaving != null && leaving != tab && leaving.Page == InternalPage.None && leaving.State == TabState.Live) await leaving.CaptureThumbnailAsync();
+        if (_current != tab) return; // Another tab was chosen meanwhile; its own handler takes over.
+        if (leaving != null && leaving != tab) leaving.Show(false);
         UpdateToolbar();
         if (tab.Page == InternalPage.None && tab.Url.Length > 0)
         {
@@ -257,9 +424,54 @@ public sealed partial class BrowserWindow : Window
             TopSites.Visibility = Visibility.Collapsed;
             return;
         }
-        var rows = Engine.Data.History.MostVisited(8).Select(h => new TileRow(string.IsNullOrWhiteSpace(h.Title) ? Urls.DisplayHost(h.Url) : h.Title, h.Url)).ToList();
+        // Pinned sites first, then most-visited ones fill the rest of the eight places (FR-08).
+        var pinned = Engine.Data.Pinned.List();
+        var pinnedHosts = pinned.Select(p => Urls.Host(p.Url)).ToHashSet();
+        var rows = pinned.Select(p => new TileRow(string.IsNullOrWhiteSpace(p.Title) ? Urls.DisplayHost(p.Url) : p.Title, p.Url, p.Id)).ToList();
+        rows.AddRange(Engine.Data.History.MostVisited(8)
+            .Where(h => !pinnedHosts.Contains(Urls.Host(h.Url)))
+            .Select(h => new TileRow(string.IsNullOrWhiteSpace(h.Title) ? Urls.DisplayHost(h.Url) : h.Title, h.Url))
+            .Take(Math.Max(0, 8 - rows.Count)));
         TopSites.ItemsSource = rows;
         TopSites.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        LoadContinueCard();
+    }
+
+    /// <summary>The "Continue" card: tabs closed in this window, to reopen with one click.</summary>
+    private void LoadContinueCard()
+    {
+        ContinueList.Children.Clear();
+        var recent = _closed.Take(3).ToList();
+        ContinueCard.Visibility = recent.Count > 0 && !IsPrivate ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (url, title) in recent)
+        {
+            var button = new HyperlinkButton { Content = string.IsNullOrWhiteSpace(title) ? Urls.Short(url) : title, Padding = new Thickness(4, 2, 4, 2) };
+            ToolTipService.SetToolTip(button, Urls.Short(url));
+            button.Click += (_, _) => OpenUrl(url);
+            ContinueList.Children.Add(button);
+        }
+    }
+
+    /// <summary>Right-click on a tile: pin or unpin it, or take a most-visited site off the page.</summary>
+    private void OnTopSitesRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is not TileRow tile) return;
+        var menu = new MenuFlyout();
+        void Add(string text, Action action)
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += (_, _) =>
+            {
+                action();
+                LoadTopSites();
+            };
+            menu.Items.Add(item);
+        }
+        Add("Open in new tab", () => OpenUrl(tile.Url, newTab: true));
+        if (tile.IsPinned) Add("Unpin", () => Engine.Data.Pinned.Delete(tile.PinnedId));
+        else Add("Pin to this page", () => Engine.Data.Pinned.Add(tile.Url, tile.Title));
+        menu.ShowAt((FrameworkElement)e.OriginalSource, e.GetPosition((FrameworkElement)e.OriginalSource));
+        e.Handled = true;
     }
 
     private void OnTopSiteClick(object sender, ItemClickEventArgs e)
@@ -299,7 +511,8 @@ public sealed partial class BrowserWindow : Window
         if (web && !IsPrivate) StarIcon.Glyph = Engine.Data.Bookmarks.IsBookmarked(tab.Url) ? "" : "";
         if (!_omniboxFocused) Omnibox.Text = DisplayText(tab.Url);
 
-        var problem = tab.Crashed ? ("This page crashed", "Something went wrong while showing this page. The rest of BrowsePocket is fine.")
+        var problem = tab.InsecureFallbackUrl is { } insecure ? ("This site isn't secure", $"{Urls.DisplayHost(insecure)} doesn't support an encrypted connection, and HTTPS-only mode stopped the page from loading over plain http. Anything you send to it could be read by others on the network.")
+            : tab.Crashed ? ("This page crashed", "Something went wrong while showing this page. The rest of BrowsePocket is fine.")
             : tab.Error is { } error ? ("This page can't be shown", error)
             : default;
         ErrorPanel.Visibility = problem == default || !web ? Visibility.Collapsed : Visibility.Visible;
@@ -308,6 +521,8 @@ public sealed partial class BrowserWindow : Window
             ErrorTitle.Text = problem.Item1;
             ErrorText.Text = problem.Item2;
             ErrorBack.Visibility = tab.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
+            ErrorContinue.Visibility = tab.InsecureFallbackUrl != null ? Visibility.Visible : Visibility.Collapsed;
+            ErrorReload.Visibility = tab.InsecureFallbackUrl != null ? Visibility.Collapsed : Visibility.Visible;
         }
         UpdateDownloadsButton();
     }
@@ -454,6 +669,8 @@ public sealed partial class BrowserWindow : Window
         }
         return null;
     }
+
+    private void OnContinueInsecure(object sender, RoutedEventArgs e) => _current?.ContinueInsecure(ContentHostGrid);
 
     private void OnBack(object sender, RoutedEventArgs e)
     {
@@ -611,6 +828,119 @@ public sealed partial class BrowserWindow : Window
         await ShowReaderAsync();
     }
 
+    // ---- Find on page (FR-21) --------------------------------------------------------------
+
+    private CoreWebView2Find? _findApi;
+
+    public void ShowFind()
+    {
+        if (_current?.Core is not { } core || _current.Page != InternalPage.None) return;
+        FindBar.Visibility = Visibility.Visible;
+        HookFind(core);
+        FindBox.Focus(FocusState.Programmatic);
+        FindBox.SelectAll();
+        if (FindBox.Text.Length > 0) _ = StartFindAsync();
+    }
+
+    private void HookFind(CoreWebView2 core)
+    {
+        if (_findApi != null)
+        {
+            _findApi.MatchCountChanged -= OnFindCountChanged;
+            _findApi.ActiveMatchIndexChanged -= OnFindCountChanged;
+        }
+        _findApi = core.Find;
+        _findApi.MatchCountChanged += OnFindCountChanged;
+        _findApi.ActiveMatchIndexChanged += OnFindCountChanged;
+    }
+
+    private void OnFindCountChanged(CoreWebView2Find sender, object args) => DispatcherQueue.TryEnqueue(UpdateFindCount);
+
+    private void UpdateFindCount()
+    {
+        if (_findApi == null || FindBox.Text.Length == 0)
+        {
+            FindCount.Text = "";
+            return;
+        }
+        var count = _findApi.MatchCount;
+        FindCount.Text = count <= 0 ? "No matches" : $"{_findApi.ActiveMatchIndex} of {count}";
+    }
+
+    private async Task StartFindAsync()
+    {
+        if (_current?.Core is not { } core) return;
+        if (FindBox.Text.Length == 0)
+        {
+            _findApi?.Stop();
+            FindCount.Text = "";
+            return;
+        }
+        HookFind(core);
+        var options = core.Environment.CreateFindOptions();
+        options.FindTerm = FindBox.Text;
+        options.IsCaseSensitive = FindCase.IsChecked == true;
+        options.ShouldHighlightAllMatches = true;
+        options.SuppressDefaultFindDialog = true;
+        try
+        {
+            await _findApi!.StartAsync(options);
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            Engine.Log($"Find failed: {e.Message}");
+        }
+        UpdateFindCount();
+    }
+
+    public void CloseFind()
+    {
+        if (FindBar.Visibility != Visibility.Visible) return;
+        FindBar.Visibility = Visibility.Collapsed;
+        try
+        {
+            _findApi?.Stop();
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            // The page went away; nothing is left to clear.
+        }
+        FindCount.Text = "";
+        _current?.Focus();
+    }
+
+    private void OnFindTextChanged(object sender, TextChangedEventArgs e) => _ = StartFindAsync();
+    private void OnFindOptionChanged(object sender, RoutedEventArgs e) => _ = StartFindAsync();
+    private void OnFindClose(object sender, RoutedEventArgs e) => CloseFind();
+    private void OnFindNext(object sender, RoutedEventArgs e) => FindStep(forward: true);
+    private void OnFindPrevious(object sender, RoutedEventArgs e) => FindStep(forward: false);
+
+    private void FindStep(bool forward)
+    {
+        if (FindBar.Visibility != Visibility.Visible)
+        {
+            ShowFind();
+            return;
+        }
+        if (_findApi == null || FindBox.Text.Length == 0) return;
+        if (forward) _findApi.FindNext(); else _findApi.FindPrevious();
+    }
+
+    private void OnFindKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case VirtualKey.Enter:
+                FindStep(forward: !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
+                e.Handled = true;
+                break;
+            case VirtualKey.Escape:
+                CloseFind();
+                e.Handled = true;
+                break;
+        }
+    }
+
     // ---- Downloads (W-04) -----------------------------------------------------------------
 
     private void OnDownloadStarted(DownloadItem item, BrowserWindow window)
@@ -644,12 +974,7 @@ public sealed partial class BrowserWindow : Window
     private void OnPrint(object sender, RoutedEventArgs e) => _current?.Print();
     private void OnClearData(object sender, RoutedEventArgs e) => _ = SettingsPage.ClearBrowsingDataAsync(this);
 
-    private void OnFind(object sender, RoutedEventArgs e)
-    {
-        // WebView2's own find bar opens with Ctrl+F while the page has focus.
-        _current?.Focus();
-        ShowNote("Press Ctrl+F to find on this page.");
-    }
+    private void OnFind(object sender, RoutedEventArgs e) => ShowFind();
 
     private async void OnSavePdf(object sender, RoutedEventArgs e)
     {
@@ -802,6 +1127,9 @@ public sealed partial class BrowserWindow : Window
         Add(ctrl, VirtualKey.R, () => _current?.ReloadOrStop());
         Add(ctrl, VirtualKey.P, () => _current?.Print());
         Add(ctrl, VirtualKey.D, ToggleBookmark);
+        Add(ctrl, VirtualKey.F, ShowFind);
+        Add(VirtualKeyModifiers.None, VirtualKey.F3, () => FindStep(forward: true));
+        Add(VirtualKeyModifiers.Shift, VirtualKey.F3, () => FindStep(forward: false));
         Add(ctrl, VirtualKey.H, () => OpenInternal(InternalPage.Library, "history"));
         Add(ctrlShift, VirtualKey.O, () => OpenInternal(InternalPage.Library, "bookmarks"));
         Add(ctrl, VirtualKey.J, () => OpenInternal(InternalPage.Library, "downloads"));

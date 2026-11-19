@@ -15,6 +15,10 @@ public sealed record Settings
     public bool HttpsOnly { get; init; }
     public bool SafeBrowsing { get; init; } = true;
     public bool Gpc { get; init; } = true;
+    /// <summary>Block third-party cookies (FR-15). Same key as Android's block3pCookies.</summary>
+    public bool Block3pCookies { get; init; } = true;
+    /// <summary>Let WebView2 offer to save passwords (FR-42). Off by default: it is a built-in password store.</summary>
+    public bool SavePasswords { get; init; }
     public string Theme { get; init; } = "SYSTEM";
     /// <summary>Day, Sepia, Night or Auto (follows the app theme).</summary>
     public string ReaderTheme { get; init; } = "Auto";

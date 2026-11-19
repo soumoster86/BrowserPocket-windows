@@ -278,7 +278,7 @@ public sealed partial class LibraryPage : UserControl
             var added = await Task.Run(() => Engine.Data.Bookmarks.ImportTree(BookmarksHtml.Parse(html)));
             Owner.ShowNote(added == 0 ? "No new bookmarks in that file" : $"Imported {added} bookmarks");
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             await Owner.MessageAsync("Couldn't read that file", ex.Message);
         }

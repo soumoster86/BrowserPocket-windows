@@ -31,7 +31,7 @@ public sealed class BrowserData : IDisposable
     /// <summary>The preference names a backup carries, shared with Android where the meaning is the same.</summary>
     public static readonly IReadOnlySet<string> BackedUpPreferences = new HashSet<string>
     {
-        "searchEngineId", "searchSuggestions", "blocking", "hideCookieBanners", "httpsOnly", "safeBrowsing", "gpc", "theme",
+        "searchEngineId", "searchSuggestions", "blocking", "block3pCookies", "hideCookieBanners", "httpsOnly", "safeBrowsing", "gpc", "theme",
         "readerTheme", "readerFontSize", "readerSerif",
     };
 
@@ -212,6 +212,7 @@ public sealed class BrowserData : IDisposable
         ["searchEngineId"] = new("long", s.SearchEngineId.ToString()),
         ["searchSuggestions"] = new("boolean", Bool(s.SearchSuggestions)),
         ["blocking"] = new("boolean", Bool(s.Blocking)),
+        ["block3pCookies"] = new("boolean", Bool(s.Block3pCookies)),
         ["hideCookieBanners"] = new("boolean", Bool(s.HideCookieBanners)),
         ["httpsOnly"] = new("boolean", Bool(s.HttpsOnly)),
         ["safeBrowsing"] = new("boolean", Bool(s.SafeBrowsing)),
@@ -235,6 +236,7 @@ public sealed class BrowserData : IDisposable
             SearchEngineId = L("searchEngineId", s.SearchEngineId),
             SearchSuggestions = B("searchSuggestions", s.SearchSuggestions),
             Blocking = B("blocking", s.Blocking),
+            Block3pCookies = B("block3pCookies", s.Block3pCookies),
             HideCookieBanners = B("hideCookieBanners", s.HideCookieBanners),
             HttpsOnly = B("httpsOnly", s.HttpsOnly),
             SafeBrowsing = B("safeBrowsing", s.SafeBrowsing),

@@ -35,6 +35,24 @@ public sealed class BrowserTab
     private bool _typed;
     private bool _downloadStarted;
 
+    /// <summary>Hosts the user chose to open over plain http this session, after HTTPS-only mode could not reach them securely.</summary>
+    public static readonly HashSet<string> AllowedInsecureHosts = new(StringComparer.OrdinalIgnoreCase);
+
+    private string? _httpsUpgradedFrom;
+
+    /// <summary>Set when HTTPS-only mode could not load the secure page: the http address the user may still choose.</summary>
+    public string? InsecureFallbackUrl { get; private set; }
+
+    /// <summary>The user chose to load the plain http page, for this host and this session.</summary>
+    public void ContinueInsecure(Grid host)
+    {
+        if (InsecureFallbackUrl is not { } url) return;
+        AllowedInsecureHosts.Add(Urls.Host(url));
+        InsecureFallbackUrl = null;
+        Error = null;
+        Navigate(url, host);
+    }
+
     public BrowserTab(BrowserWindow owner, bool isPrivate, string? url, string? title)
     {
         _owner = owner;
@@ -110,6 +128,7 @@ public sealed class BrowserTab
 
     private async Task CreateViewAsync(Grid host)
     {
+        Discarded = false;
         var view = new WebView2 { Visibility = Visibility.Collapsed };
         // Behind the window's own overlays (new-tab page, reader, error panel).
         host.Children.Insert(0, view);
@@ -120,7 +139,40 @@ public sealed class BrowserTab
         // discards it once the last InPrivate view closes (design doc 7.2).
         options.IsInPrivateModeEnabled = IsPrivate;
         options.ProfileName = IsPrivate ? "Private" : "Default";
-        await view.EnsureCoreWebView2Async(environment, options);
+        // WebView2 can only start once its control is in a shown window. The first tab is created
+        // while its window is still being built, so wait for the control to load.
+        if (!view.IsLoaded)
+        {
+            var loaded = new TaskCompletionSource();
+            RoutedEventHandler onLoaded = (_, _) => loaded.TrySetResult();
+            view.Loaded += onLoaded;
+            if (!view.IsLoaded) await Task.WhenAny(loaded.Task, Task.Delay(TimeSpan.FromSeconds(15)));
+            view.Loaded -= onLoaded;
+            if (_view != view) return; // closed while waiting
+        }
+        view.CoreWebView2Initialized += (_, args) =>
+        {
+            if (args.Exception != null) Engine.Log($"WebView2 initialisation error: 0x{args.Exception.HResult:X8} {args.Exception.Message}");
+        };
+        try
+        {
+            await view.EnsureCoreWebView2Async(environment, options);
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
+        {
+            // The engine could not start (its data folder is locked, the runtime is damaged…): the tab says so.
+            Engine.Log($"WebView2 failed to start: {e.GetType().Name}: {e.Message}");
+            Error = "BrowsePocket couldn't start its web engine for this tab. Close the tab and try again, or restart the app.";
+            Loading = false;
+            Notify();
+            return;
+        }
+        // The tab may have been closed or discarded while the engine was starting.
+        if (view.CoreWebView2 == null || _view != view)
+        {
+            Engine.Log($"WebView2 core missing after start (view closed: {_view != view})");
+            return;
+        }
         Configure(view.CoreWebView2, environment);
         if (_initialUrl != null)
         {
@@ -130,13 +182,65 @@ public sealed class BrowserTab
         }
     }
 
+    /// <summary>Settings that can change while tabs are open: SmartScreen, password saving, autofill.</summary>
+    public void ApplyPrivacySettings(CoreWebView2 core)
+    {
+        var s = Engine.Settings;
+        core.Settings.IsReputationCheckingRequired = s.SafeBrowsing;
+        // WebView2 keeps saved passwords in its own store: off unless the user asks, and never in private windows.
+        core.Settings.IsPasswordAutosaveEnabled = s.SavePasswords && !IsPrivate;
+        core.Settings.IsGeneralAutofillEnabled = !IsPrivate;
+    }
+
+    private bool _cookieControlsOn;
+    private bool? _appliedCookieRestriction;
+
+    /// <summary>
+    /// Third-party cookies (FR-15). WebView2 has no setting for this, so the DevTools Protocol
+    /// command Network.setCookieControls turns Chromium's own restriction on for this tab: a
+    /// cookie set by another site is not stored or sent. The site panel can lift it per site.
+    /// </summary>
+    public Task ApplyCookiePolicyAsync(CoreWebView2 core)
+    {
+        var restrict = Engine.Settings.Block3pCookies && _site.Cookies3p != true;
+        // Callers that need the policy in place (a navigation about to start) wait on the command
+        // already in flight, so a page's first requests never race it.
+        if (_appliedCookieRestriction == restrict) return _cookieTask;
+        _appliedCookieRestriction = restrict;
+        var previous = _cookieTask;
+        return _cookieTask = ApplyCookiePolicyCoreAsync(core, restrict, previous);
+    }
+
+    private Task _cookieTask = Task.CompletedTask;
+
+    private async Task ApplyCookiePolicyCoreAsync(CoreWebView2 core, bool restrict, Task previous)
+    {
+        await previous;
+        try
+        {
+            if (!_cookieControlsOn)
+            {
+                await core.CallDevToolsProtocolMethodAsync("Network.enable", "{}");
+                _cookieControlsOn = true;
+            }
+            var answer = await core.CallDevToolsProtocolMethodAsync("Network.setCookieControls",
+                $"{{\"enableThirdPartyCookieRestriction\":{(restrict ? "true" : "false")},\"disableThirdPartyCookieMetadata\":true,\"disableThirdPartyCookieHeuristics\":true}}");
+            Engine.Log($"Cookie restriction {(restrict ? "on" : "off")} for {Urls.DisplayHost(Url)} -> {answer}");
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        {
+            _appliedCookieRestriction = null;
+            Engine.Log($"Cookie policy failed: {e.Message}");
+        }
+    }
+
     private void Configure(CoreWebView2 core, CoreWebView2Environment environment)
     {
         var settings = Engine.Settings;
         if (!IsPrivate) Engine.NormalProfile ??= core.Profile;
         core.Settings.IsReputationCheckingRequired = settings.SafeBrowsing;
-        core.Settings.IsPasswordAutosaveEnabled = false;
-        core.Settings.IsGeneralAutofillEnabled = !IsPrivate;
+        ApplyPrivacySettings(core);
+        _ = ApplyCookiePolicyAsync(core);
         core.Settings.AreHostObjectsAllowed = false;
 #if !DEBUG
         core.Settings.AreDevToolsEnabled = false;
@@ -183,14 +287,27 @@ public sealed class BrowserTab
                 Notify();
                 return;
             }
+            if (e.IsSuccess) _httpsUpgradedFrom = null;
+            else if (_httpsUpgradedFrom != null && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+            {
+                // The secure version of the page did not load: show the HTTPS-only page instead of a bare error.
+                InsecureFallbackUrl = _httpsUpgradedFrom;
+                Url = _httpsUpgradedFrom; // the address bar shows the plain address that is on offer, not a lock
+                _httpsUpgradedFrom = null;
+                Error = null;
+                Notify();
+                return;
+            }
             Error = e.IsSuccess || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled ? Error : Describe(e.WebErrorStatus);
             if (e.IsSuccess) RecordVisit(core.Source, core.DocumentTitle);
+            LogLoadStats(e.IsSuccess);
             Notify();
             if (e.IsSuccess) await CheckReaderableAsync(core);
         };
         core.FaviconChanged += async (_, _) => await LoadFaviconAsync(core);
         core.NewWindowRequested += OnNewWindowRequested;
         core.PermissionRequested += OnPermissionRequested;
+        core.ContextMenuRequested += OnContextMenuRequested;
         core.DownloadStarting += (_, e) =>
         {
             // A link that turned out to be a download leaves the tab on the page it was on. WebView2
@@ -201,6 +318,13 @@ public sealed class BrowserTab
             // A download typed into a new tab leaves the new-tab page showing.
             Url = Urls.IsWeb(core.Source) ? core.Source : "";
             Notify();
+            // A tab with a running download is never suspended or discarded.
+            var operation = e.DownloadOperation;
+            _downloads++;
+            operation.StateChanged += (_, _) =>
+            {
+                if (operation.State != CoreWebView2DownloadState.InProgress) _downloads = Math.Max(0, _downloads - 1);
+            };
             Engine.Downloads.OnDownloadStarting(e, _owner, IsPrivate);
         };
         core.ServerCertificateErrorDetected += (_, e) =>
@@ -221,6 +345,65 @@ public sealed class BrowserTab
             }
         };
         core.ContainsFullScreenElementChanged += (_, _) => _owner.SetFullScreen(core.ContainsFullScreenElement);
+    }
+
+    /// <summary>
+    /// Right-click menus (FR-30): WebView2's own menu with Pocket's items added on top: open a
+    /// link in a new tab or a private window, search for the selected text, and open or copy an
+    /// image's address. Items that duplicate ours are taken out of the default list.
+    /// </summary>
+    private void OnContextMenuRequested(CoreWebView2 core, CoreWebView2ContextMenuRequestedEventArgs e)
+    {
+        var target = e.ContextMenuTarget;
+        var items = e.MenuItems;
+        Engine.Log("Context menu: " + string.Join(", ", items.Select(i => i.Name)));
+        var environment = core.Environment;
+        var custom = new List<CoreWebView2ContextMenuItem>();
+
+        void Add(string label, Action action)
+        {
+            var item = environment.CreateContextMenuItem(label, null, CoreWebView2ContextMenuItemKind.Command);
+            item.CustomItemSelected += (_, _) => _owner.DispatcherQueue.TryEnqueue(() => action());
+            custom.Add(item);
+        }
+
+        var link = target.HasLinkUri && Urls.IsWeb(target.LinkUri) ? target.LinkUri : null;
+        if (link != null)
+        {
+            Add("Open link in new tab", () => _owner.OpenTab(link, select: true, opener: this));
+            Add("Open link in private window", () => App.Current!.OpenWindow(true, [link]));
+        }
+
+        var selection = target.HasSelection ? target.SelectionText?.Trim() : null;
+        if (!string.IsNullOrEmpty(selection) && selection.Length <= 2_000)
+        {
+            var shown = selection.Length > 30 ? selection[..30].TrimEnd() + "…" : selection;
+            Add($"Search for \"{shown}\"", () =>
+                _owner.OpenTab(UrlInput.SearchUrl(Engine.CurrentEngine.SearchUrl, selection), select: true, opener: this));
+        }
+
+        var image = target.Kind == CoreWebView2ContextMenuTargetKind.Image && target.HasSourceUri && Urls.IsWeb(target.SourceUri) ? target.SourceUri : null;
+        if (image != null)
+        {
+            Add("Open image in new tab", () => _owner.OpenTab(image, select: true, opener: this));
+            Add("Copy image address", () =>
+            {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText(image);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            });
+        }
+
+        if (custom.Count == 0) return;
+        // WebView2 offers "Open link in new window" itself; ours open a tab or a private window instead.
+        for (var i = items.Count - 1; i >= 0; i--)
+        {
+            if (items[i].Name == "openLinkInNewWindow") items.RemoveAt(i);
+        }
+        // Our items first, then a separator, then what WebView2 offers (copy, save image, inspect…).
+        var at = 0;
+        foreach (var item in custom) items.Insert(at++, item);
+        items.Insert(at, environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
     }
 
     /// <summary>A secret for this run of the app, so a page can't post fake shortcut messages.</summary>
@@ -300,13 +483,18 @@ public sealed class BrowserTab
             if (e.IsUserInitiated && !uri.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) _owner.ConfirmExternalUri(uri);
             return;
         }
-        if (Engine.Settings.HttpsOnly && uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !Domains.IsLocal(Urls.Host(uri)))
+        if (Engine.Settings.HttpsOnly && uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !Domains.IsLocal(Urls.Host(uri))
+            && !AllowedInsecureHosts.Contains(Urls.Host(uri)))
         {
+            // HTTPS-only mode (FR-16): try the secure address; if it fails, offer the plain page as a deliberate second step.
             e.Cancel = true;
+            _httpsUpgradedFrom = uri;
+            InsecureFallbackUrl = null;
             core.Navigate("https://" + uri["http://".Length..]);
             return;
         }
         _site = Urls.IsWeb(uri) ? Engine.Data.Sites.For(uri) : new SiteSettings("");
+        _ = ApplyCookiePolicyAsync(core);
         // JavaScript per site (FR-19). The setting applies from the next navigation, so a change
         // restarts this one with the right value.
         var scripts = _site.Javascript ?? true;
@@ -320,7 +508,14 @@ public sealed class BrowserTab
                 return;
             }
         }
-        if (!e.IsRedirected) Blocked = 0;
+        if (!e.IsRedirected)
+        {
+            Blocked = 0;
+            _requests = 0;
+            _handlerTicks = 0;
+            _maxHandlerTicks = 0;
+            _navigationStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
         if (Page != InternalPage.None) Page = InternalPage.None;
         _pendingNavigation = uri;
         _pageHost = Urls.Host(uri);
@@ -339,6 +534,30 @@ public sealed class BrowserTab
     /// one in-memory lookup, no awaits, no allocations beyond the lookup's own.
     /// </summary>
     private void OnRequest(CoreWebView2Environment environment, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        // Timed, because this runs on the UI thread for every request (design doc 10, NFR-04).
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        OnRequestCore(environment, e);
+        var ticks = System.Diagnostics.Stopwatch.GetTimestamp() - start;
+        _requests++;
+        _handlerTicks += ticks;
+        if (ticks > _maxHandlerTicks) _maxHandlerTicks = ticks;
+    }
+
+    private int _requests;
+    private long _handlerTicks;
+    private long _maxHandlerTicks;
+    private long _navigationStart;
+
+    /// <summary>Writes this page load's request count and handler time to the debug log.</summary>
+    private void LogLoadStats(bool success)
+    {
+        var ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        Engine.Log($"Load {(success ? "ok" : "failed")} {Urls.DisplayHost(Url)}: {(System.Diagnostics.Stopwatch.GetTimestamp() - _navigationStart) * ms:N0} ms, " +
+            $"{_requests} requests, {Blocked} blocked, handler total {_handlerTicks * ms:N1} ms, max {_maxHandlerTicks * ms:N2} ms, blocking {(BlockingOnHere ? "on" : "off")}");
+    }
+
+    private void OnRequestCore(CoreWebView2Environment environment, CoreWebView2WebResourceRequestedEventArgs e)
     {
         var request = e.Request;
         var uri = request.Uri;
@@ -521,10 +740,56 @@ public sealed class BrowserTab
         Notify();
     }
 
+    // ---- Hover preview (W-01): the tab's title, address and a picture of the page -----------------
+
+    private readonly TextBlock _tipTitle = new() { FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _tipUrl = new() { FontSize = 12, Opacity = 0.7, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly Image _tipImage = new() { Width = 260, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, Visibility = Visibility.Collapsed };
+    private ToolTip? _tip;
+    private BitmapImage? _thumbnail;
+
+    private ToolTip Tip => _tip ??= BuildTip();
+
+    private ToolTip BuildTip()
+    {
+        var tip = new ToolTip { Content = new StackPanel { Spacing = 4, Children = { _tipImage, _tipTitle, _tipUrl } }, Padding = new Thickness(8) };
+        tip.Opened += async (_, _) =>
+        {
+            // A visible tab is captured fresh; a hidden one shows the picture taken when it was left.
+            if (_view?.Visibility == Visibility.Visible) await CaptureThumbnailAsync();
+        };
+        return tip;
+    }
+
+    /// <summary>Takes a small picture of the page for the hover preview. Kept in memory only, never on disk.</summary>
+    public async Task CaptureThumbnailAsync()
+    {
+        var core = Core;
+        if (core == null || _suspended || Page != InternalPage.None) return;
+        try
+        {
+            using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+            await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, stream);
+            stream.Seek(0);
+            var image = new BitmapImage { DecodePixelWidth = 260 };
+            await image.SetSourceAsync(stream);
+            _thumbnail = image;
+            _tipImage.Source = image;
+            _tipImage.Visibility = Visibility.Visible;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        {
+            // The page was busy or went away: the old picture, if any, stays.
+        }
+    }
+
     private void SetHeader(string title)
     {
         Item.Header = title;
-        ToolTipService.SetToolTip(Item, title);
+        _tipTitle.Text = title;
+        _tipUrl.Text = Urls.IsWeb(Url) ? Urls.Short(Url) : "";
+        _tipUrl.Visibility = _tipUrl.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(Item, Tip);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Item, IsPrivate ? $"{title}, private" : title);
     }
 
@@ -552,11 +817,18 @@ public sealed class BrowserTab
         StartNavigation(url, typed);
     }
 
-    private void StartNavigation(string url, bool typed)
+    private async void StartNavigation(string url, bool typed)
     {
         _typed = typed;
         _appNavigation = url;
-        _view!.CoreWebView2.Navigate(url);
+        var core = _view!.CoreWebView2;
+        // The cookie policy for the site is in place before its first request, not racing it.
+        if (Urls.IsWeb(url))
+        {
+            _site = Engine.Data.Sites.For(url);
+            await ApplyCookiePolicyAsync(core);
+        }
+        if (_view?.CoreWebView2 == core) core.Navigate(url);
     }
 
     public void GoBack()
@@ -591,7 +863,17 @@ public sealed class BrowserTab
 
     public void Show(bool visible)
     {
-        if (_view != null) _view.Visibility = visible && Page == InternalPage.None && !IsBlank ? Visibility.Visible : Visibility.Collapsed;
+        var shown = visible && Page == InternalPage.None && !IsBlank;
+        if (shown)
+        {
+            _hiddenSince = null;
+            Wake();
+        }
+        else
+        {
+            _hiddenSince ??= System.Environment.TickCount64;
+        }
+        if (_view != null) _view.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void Focus() => _view?.Focus(FocusState.Programmatic);
@@ -602,6 +884,84 @@ public sealed class BrowserTab
         host.Children.Remove(_view);
         _view.Close();
         _view = null;
+    }
+
+    // ---- Memory: live, suspended, discarded (NFR-06, design doc 7.2) ----------------------------
+
+    private long? _hiddenSince = System.Environment.TickCount64;
+    private bool _suspended;
+    private int _downloads;
+
+    public TabState State => _view?.CoreWebView2 == null ? TabState.None : _suspended ? TabState.Suspended : TabState.Live;
+
+    /// <summary>True when the tab's page was thrown away to save memory and will reload when shown.</summary>
+    public bool Discarded { get; private set; }
+
+    public TabSnapshot Snapshot(bool visible) => new(
+        State,
+        visible,
+        _hiddenSince is { } since ? TimeSpan.FromMilliseconds(System.Environment.TickCount64 - since) : TimeSpan.Zero,
+        Core?.IsDocumentPlayingAudio ?? false,
+        Loading,
+        _downloads > 0,
+        IsPrivate);
+
+    /// <summary>Freezes the hidden page's renderer and asks WebView2 to use less memory. It wakes when shown.</summary>
+    public async Task<bool> SuspendAsync()
+    {
+        var core = Core;
+        if (core == null || _suspended || _view?.Visibility == Visibility.Visible) return false;
+        try
+        {
+            core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+            _suspended = await core.TrySuspendAsync();
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            Engine.Log($"Suspend failed: {e.Message}");
+            _suspended = false;
+        }
+        return _suspended;
+    }
+
+    private void Wake()
+    {
+        var core = Core;
+        if (core == null) return;
+        if (_suspended)
+        {
+            try
+            {
+                core.Resume();
+            }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException)
+            {
+                Engine.Log($"Resume failed: {e.Message}");
+            }
+            _suspended = false;
+        }
+        core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+    }
+
+    /// <summary>
+    /// Throws the page away and keeps only its address and title, like a tab restored at start-up.
+    /// Showing the tab loads the address again; its back and forward list is lost (design doc 7.2).
+    /// </summary>
+    public void Discard(Grid host)
+    {
+        if (_view == null || Page != InternalPage.None || !Urls.IsWeb(Url)) return;
+        _tipImage.Visibility = Visibility.Collapsed;
+        var url = Url;
+        Close(host);
+        _ready = null;
+        _initialUrl = url;
+        _suspended = false;
+        _cosmeticScriptId = null;
+        Readerable = false;
+        ReaderOpen = false;
+        Blocked = 0;
+        Discarded = true;
+        Notify();
     }
 }
 
@@ -623,6 +983,7 @@ public static class SitePermissions
         CoreWebView2PermissionKind.Microphone => s.Microphone,
         CoreWebView2PermissionKind.Geolocation => s.Location,
         CoreWebView2PermissionKind.Notifications => s.Notifications,
+        CoreWebView2PermissionKind.Autoplay => s.Autoplay,
         _ => null,
     };
 
@@ -632,6 +993,7 @@ public static class SitePermissions
         CoreWebView2PermissionKind.Microphone => s with { Microphone = allow },
         CoreWebView2PermissionKind.Geolocation => s with { Location = allow },
         CoreWebView2PermissionKind.Notifications => s with { Notifications = allow },
+        CoreWebView2PermissionKind.Autoplay => s with { Autoplay = allow },
         _ => s,
     };
 }

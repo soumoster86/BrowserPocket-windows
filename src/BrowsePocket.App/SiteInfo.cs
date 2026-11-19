@@ -33,6 +33,8 @@ public static class SiteInfo
 
         panel.Children.Add(Toggle("Block ads and trackers here", tab.BlockingOnHere, editable && Engine.Settings.Blocking,
             on => window.UpdateSite(tab, s => s with { Blocking = on ? null : false })));
+        panel.Children.Add(Toggle("Block third-party cookies", Engine.Settings.Block3pCookies && site.Cookies3p != true, editable && Engine.Settings.Block3pCookies,
+            on => window.UpdateSite(tab, s => s with { Cookies3p = on ? null : true })));
         panel.Children.Add(Toggle("JavaScript", site.Javascript ?? true, editable,
             on => window.UpdateSite(tab, s => s with { Javascript = on ? null : false })));
         panel.Children.Add(Toggle("Allow pop-ups without a click", site.Popups == true, editable,
@@ -45,6 +47,7 @@ public static class SiteInfo
                      (CoreWebView2PermissionKind.Microphone, "Microphone"),
                      (CoreWebView2PermissionKind.Geolocation, "Location"),
                      (CoreWebView2PermissionKind.Notifications, "Notifications"),
+                     (CoreWebView2PermissionKind.Autoplay, "Autoplay of media"),
                  })
         {
             panel.Children.Add(Choice(label, SitePermissions.Get(site, kind), editable,

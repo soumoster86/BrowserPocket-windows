@@ -16,6 +16,16 @@ public partial class App : Application
     {
         InitializeComponent();
         UnhandledException += (_, e) => Engine.Log($"Unhandled: {e.Exception}");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Engine.Log($"Fatal: {e.ExceptionObject}");
+        TaskScheduler.UnobservedTaskException += (_, e) => Engine.Log($"Unobserved task error: {e.Exception}");
+#if DEBUG
+        // BP_TRACE=1 logs every exception as it is thrown (type, message, first frames), for finding a crash.
+        if (System.Environment.GetEnvironmentVariable("BP_TRACE") == "1")
+        {
+            AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
+                Engine.Log($"Thrown {e.Exception.GetType().Name}: {e.Exception.Message.Split('\n')[0]} @ {string.Join(" < ", (e.Exception.StackTrace ?? "").Split('\n').Take(3).Select(l => l.Trim()))}");
+        }
+#endif
     }
 
     public static new App? Current => Application.Current as App;
@@ -26,6 +36,7 @@ public partial class App : Application
     {
         _queue = DispatcherQueue.GetForCurrentThread();
         Engine.Start();
+        StartTabJanitor();
         var url = AddressFrom(AppInstance.GetCurrent().GetActivatedEventArgs());
         var session = Engine.Sessions.Load();
         if (session.Windows.Count == 0)
@@ -122,6 +133,56 @@ public partial class App : Application
         }
     }
 
+    // ---- Memory (NFR-06) ---------------------------------------------------------------------
+
+    private DispatcherQueueTimer? _janitor;
+    private bool _tidying;
+
+    /// <summary>Every 30 seconds, suspends and discards hidden tabs, sooner when Windows is short of memory.</summary>
+    private void StartTabJanitor()
+    {
+        // Debug builds can speed the clock up (BP_FAST_TABS=30 makes 10 s count as 5 minutes) to test this.
+        var scale = 1.0;
+#if DEBUG
+        if (double.TryParse(System.Environment.GetEnvironmentVariable("BP_FAST_TABS"), out var fast) && fast > 0) scale = fast;
+#endif
+        _janitor = _queue!.CreateTimer();
+        _janitor.Interval = TimeSpan.FromSeconds(scale > 1 ? 5 : 30);
+        _janitor.Tick += async (_, _) =>
+        {
+            if (_tidying) return;
+            _tidying = true;
+            try
+            {
+                var lowMemory = MemoryLoadPercent() >= TabLifecycle.HighMemoryLoadPercent;
+                foreach (var window in _windows.ToList()) await window.TidyTabsAsync(lowMemory, scale);
+            }
+            finally
+            {
+                _tidying = false;
+            }
+        };
+        _janitor.Start();
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MemoryStatus
+    {
+        public uint Length;
+        public uint MemoryLoad;
+        public ulong TotalPhys, AvailPhys, TotalPageFile, AvailPageFile, TotalVirtual, AvailVirtual, AvailExtendedVirtual;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+
+    /// <summary>The share of physical memory in use, 0–100, as Task Manager shows it.</summary>
+    private static int MemoryLoadPercent()
+    {
+        var status = new MemoryStatus { Length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref status) ? (int)status.MemoryLoad : 0;
+    }
+
     public bool HasOtherPrivateWindow(BrowserWindow except) => _windows.Any(w => w != except && w.IsPrivate);
 
     /// <summary>Writes the open normal windows and tabs, so a crash or restart loses at most the page in flight.</summary>
@@ -135,7 +196,7 @@ public partial class App : Application
         {
             Engine.Sessions.Save(session);
         }
-        catch (IOException e)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Engine.Log($"Session not saved: {e.Message}");
         }

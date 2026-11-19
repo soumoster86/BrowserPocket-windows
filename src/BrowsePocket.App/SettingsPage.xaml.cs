@@ -14,7 +14,8 @@ namespace BrowsePocket.App;
 /// </summary>
 public sealed partial class SettingsPage : UserControl
 {
-    private bool _loading;
+    /// <summary>True while Refresh sets the controls, and until the first Refresh: control events then are not the user.</summary>
+    private bool _loading = true;
 
     public SettingsPage() => InitializeComponent();
 
@@ -35,6 +36,8 @@ public sealed partial class SettingsPage : UserControl
             BlockingToggle.IsOn = s.Blocking;
             BannersToggle.IsOn = s.HideCookieBanners;
             HttpsToggle.IsOn = s.HttpsOnly;
+            Cookies3pToggle.IsOn = s.Block3pCookies;
+            PasswordsToggle.IsOn = s.SavePasswords;
             GpcToggle.IsOn = s.Gpc;
             SmartScreenToggle.IsOn = s.SafeBrowsing;
             ClearOnExitToggle.IsOn = s.ClearHistoryOnExit;
@@ -208,6 +211,8 @@ public sealed partial class SettingsPage : UserControl
             "blocking" => s with { Blocking = on },
             "banners" => s with { HideCookieBanners = on },
             "https" => s with { HttpsOnly = on },
+            "cookies3p" => s with { Block3pCookies = on },
+            "passwords" => s with { SavePasswords = on },
             "gpc" => s with { Gpc = on },
             "smartscreen" => s with { SafeBrowsing = on },
             "clearonexit" => s with { ClearHistoryOnExit = on },

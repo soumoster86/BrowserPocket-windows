@@ -16,8 +16,16 @@ public static class Engine
     /// The app's data folder. Unpackaged builds use %LOCALAPPDATA%\BrowsePocket; under MSIX Windows
     /// redirects the same path into the package's own storage, which is removed with the app.
     /// </summary>
-    public static readonly string DataDirectory =
-        Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "BrowsePocket");
+    public static readonly string DataDirectory = ResolveDataDirectory();
+
+    private static string ResolveDataDirectory()
+    {
+#if DEBUG
+        // Debug builds can run on a throw-away data folder (BP_DATA_DIR), so tests never touch real data.
+        if (System.Environment.GetEnvironmentVariable("BP_DATA_DIR") is { Length: > 0 } custom) return Path.GetFullPath(custom);
+#endif
+        return Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "BrowsePocket");
+    }
 
     public static ContentBlocker Blocker { get; } = new(Path.Combine(DataDirectory, "filters"));
 
@@ -82,7 +90,7 @@ public static class Engine
         {
             SettingsStore.Save(Settings);
         }
-        catch (IOException e)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Log($"Settings not saved: {e.Message}");
         }
@@ -115,10 +123,17 @@ public static class Engine
 
     private static readonly Lock LogLock = new();
 
-    /// <summary>A local log for development builds only; it never leaves the PC.</summary>
+#if DEBUG
+    private static readonly bool Logging = true;
+#else
+    // Release builds log only when asked (BP_LOG=1), for measuring a release build on a test PC.
+    private static readonly bool Logging = System.Environment.GetEnvironmentVariable("BP_LOG") == "1";
+#endif
+
+    /// <summary>A local log for development and measurement only; it never leaves the PC.</summary>
     public static void Log(string message)
     {
-#if DEBUG
+        if (!Logging) return;
         lock (LogLock)
         {
             try
@@ -126,10 +141,9 @@ public static class Engine
                 Directory.CreateDirectory(DataDirectory);
                 File.AppendAllText(Path.Combine(DataDirectory, "debug.log"), $"{DateTime.Now:HH:mm:ss.fff} {message}{System.Environment.NewLine}");
             }
-            catch (IOException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
             }
         }
-#endif
     }
 }

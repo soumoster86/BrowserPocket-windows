@@ -65,6 +65,10 @@
                 <ToggleSwitch x:Name="BlockingToggle" Header="Block ads and trackers (EasyList and EasyPrivacy)" Toggled="OnToggle" Tag="blocking" />
                 <ToggleSwitch x:Name="BannersToggle" Header="Hide cookie-consent banners" Toggled="OnToggle" Tag="banners" />
                 <ToggleSwitch x:Name="HttpsToggle" Header="HTTPS-only mode" Toggled="OnToggle" Tag="https" />
+                <ToggleSwitch x:Name="Cookies3pToggle" Header="Block third-party cookies" Toggled="OnToggle" Tag="cookies3p" />
+                <TextBlock Text="Stops a site from reading cookies that other sites set while you browse it. Some sign-in pages and embedded videos need them: lift it for one site from its shield panel." Style="{StaticResource Hint}" />
+                <ToggleSwitch x:Name="PasswordsToggle" Header="Offer to save passwords in BrowsePocket" Toggled="OnToggle" Tag="passwords" />
+                <TextBlock Text="Off by default. When on, WebView2 keeps passwords in BrowsePocket's own profile on this PC. They are never included in a backup, and private windows never save them." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="GpcToggle" Header="Ask sites not to sell or share my data (Global Privacy Control)" Toggled="OnToggle" Tag="gpc" />
                 <ToggleSwitch x:Name="SmartScreenToggle" Header="Microsoft Defender SmartScreen" Toggled="OnToggle" Tag="smartscreen" />
                 <TextBlock Text="Checks sites and downloads with Microsoft to warn you about phishing and malware. Turning it off makes BrowsePocket less safe." Style="{StaticResource Hint}" />
