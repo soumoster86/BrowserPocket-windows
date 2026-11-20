@@ -1284,8 +1284,25 @@ public sealed partial class BrowserWindow : Window
             await Launcher.LaunchUriAsync(parsed);
     }
 
-    public void SetFullScreen(bool on) =>
+    /// <summary>
+    /// Full screen (a video's full-screen button, or F11): the page fills the screen, so the tab strip,
+    /// toolbar and bookmarks bar go away until it ends (Esc in the video, or F11).
+    /// </summary>
+    public void SetFullScreen(bool on)
+    {
         AppWindow.SetPresenter(on ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default);
+        var chrome = on ? Visibility.Collapsed : Visibility.Visible;
+        Tabs.Visibility = chrome;
+        ToolbarHost.Visibility = chrome;
+        AuxHost.Visibility = chrome;
+        MediaBar.Margin = new Thickness(0, on ? 12 : 56, 24, 0);
+        // The control that had focus (the address bar) is hidden now; keep keys, such as F11 to leave, working.
+        if (on)
+        {
+            if (_current?.IsBlank == true) HomeSearch.Focus(FocusState.Programmatic);
+            else _current?.Focus();
+        }
+    }
 
     // ---- Keyboard shortcuts (design doc 5.2) ----------------------------------------------
 
