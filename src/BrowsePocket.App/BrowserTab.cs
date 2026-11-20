@@ -30,6 +30,10 @@ public sealed class BrowserTab
     private string _pageHost = "";
     private SiteSettings _site = new("");
     private string? _cosmeticScriptId;
+    private string? _zoomScriptId;
+    /// <summary>The page's own address while this tab shows its saved copy (FR-11); null for a normal tab.</summary>
+    public string? OfflineOf { get; private set; }
+    private int _zoomPercent = Zoom.Default;
     private string? _initialUrl;
     private string? _appNavigation;
     private bool _typed;
@@ -242,6 +246,8 @@ public sealed class BrowserTab
         ApplyPrivacySettings(core);
         _ = ApplyCookiePolicyAsync(core);
         core.Settings.AreHostObjectsAllowed = false;
+        // Zoom is BrowsePocket's own (per site, remembered): the keys and Ctrl+wheel are forwarded by the input script.
+        core.Settings.IsZoomControlEnabled = false;
 #if !DEBUG
         core.Settings.AreDevToolsEnabled = false;
 #endif
@@ -273,7 +279,11 @@ public sealed class BrowserTab
         };
         core.DocumentTitleChanged += (_, _) => SetTitle(core.DocumentTitle);
         core.HistoryChanged += (_, _) => Notify();
-        core.ContentLoading += (_, _) => _ = ApplyCosmeticCssAsync(core);
+        core.ContentLoading += (_, _) =>
+        {
+            _ = ApplyCosmeticCssAsync(core);
+            _ = Run(core, ZoomScript(_zoomPercent));
+        };
         core.NavigationCompleted += async (_, e) =>
         {
             Loading = false;
@@ -424,6 +434,7 @@ public sealed class BrowserTab
             return "(()=>{if(!window.chrome||!chrome.webview)return;" +
                    $"const post=chrome.webview.postMessage.bind(chrome.webview),n={JsonSerializer.Serialize(KeyNonce)},k=new Set({JsonSerializer.Serialize(keys)}),top=window===window.top;" +
                    "let last=0;const act=()=>{const t=Date.now();if(t-last>500){last=t;post(n+':act');}};" +
+                   "window.addEventListener('wheel',e=>{if(!top||!e.isTrusted||!e.ctrlKey)return;e.preventDefault();post(n+':zoom:'+(e.deltaY<0?'in':'out'));},{passive:false,capture:true});" +
                    "window.addEventListener('pointerdown',e=>{if(e.isTrusted)act();},true);" +
                    "window.addEventListener('keydown',e=>{if(!e.isTrusted)return;" +
                    "const c=(e.ctrlKey?'C':'')+(e.shiftKey?'S':'')+(e.altKey?'A':'')+'+'+e.code;" +
@@ -460,7 +471,8 @@ public sealed class BrowserTab
             _lastInput = System.Environment.TickCount64;
             return;
         }
-        if (topLevel && BrowserWindow.PageShortcutKeys.Contains(body)) _owner.RunPageShortcut(body);
+        if (topLevel && body is "zoom:in" or "zoom:out") _owner.ZoomStep(body == "zoom:in" ? 1 : -1);
+        else if (topLevel && BrowserWindow.PageShortcutKeys.Contains(body)) _owner.RunPageShortcut(body);
     }
 
     private void RecordVisit(string url, string title)
@@ -483,6 +495,13 @@ public sealed class BrowserTab
             if (e.IsUserInitiated && !uri.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) _owner.ConfirmExternalUri(uri);
             return;
         }
+        if (OfflineOf != null && Urls.IsWeb(uri))
+        {
+            // A link in a saved copy opens as its own tab, so the copy stays what it was.
+            e.Cancel = true;
+            _owner.OpenUrl(uri, newTab: true);
+            return;
+        }
         if (Engine.Settings.HttpsOnly && uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !Domains.IsLocal(Urls.Host(uri))
             && !AllowedInsecureHosts.Contains(Urls.Host(uri)))
         {
@@ -495,9 +514,10 @@ public sealed class BrowserTab
         }
         _site = Urls.IsWeb(uri) ? Engine.Data.Sites.For(uri) : new SiteSettings("");
         _ = ApplyCookiePolicyAsync(core);
+        _ = UpdateZoomScriptAsync(core, _owner.ZoomFor(uri));
         // JavaScript per site (FR-19). The setting applies from the next navigation, so a change
         // restarts this one with the right value.
-        var scripts = _site.Javascript ?? true;
+        var scripts = OfflineOf == null && (_site.Javascript ?? true);
         if (core.Settings.IsScriptEnabled != scripts)
         {
             core.Settings.IsScriptEnabled = scripts;
@@ -561,6 +581,12 @@ public sealed class BrowserTab
     {
         var request = e.Request;
         var uri = request.Uri;
+        if (OfflineOf != null && Urls.IsWeb(uri))
+        {
+            // A saved copy never reaches the network, so it shows what was saved and tells nobody it was opened.
+            e.Response = environment.CreateWebResourceResponse(null, 403, "Offline", "");
+            return;
+        }
         if (Engine.Settings.Gpc && Urls.IsWeb(uri))
         {
             request.Headers.SetHeader("Sec-GPC", "1");
@@ -589,6 +615,36 @@ public sealed class BrowserTab
         // "Other" is a guess on Android too: read it from the address.
         _ => ResourceTypes.Infer(uri, null, false) ?? ResourceType.Other,
     };
+
+    /// <summary>
+    /// Page zoom (FR-25). WebView2's WinUI control has no zoom API and Chromium's own zoom can't be
+    /// read back, so BrowsePocket zooms the page itself with the CSS <c>zoom</c> property on the
+    /// document, which Chromium lays out like browser zoom. The level comes from the site's settings.
+    /// </summary>
+    private static string ZoomScript(int percent) =>
+        "(()=>{if(window!==window.top)return;const z=" + (percent == Zoom.Default ? "''" : (percent / 100.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)) +
+        ";const a=()=>{const d=document.documentElement;if(d)d.style.zoom=z;};a();" + (percent == Zoom.Default ? "" : "document.addEventListener('readystatechange',a);") + "})();";
+
+    public int ZoomPercent => _zoomPercent;
+
+    /// <summary>Applies a level to the page now.</summary>
+    public void SetZoom(int percent)
+    {
+        _zoomPercent = percent;
+        if (_view?.CoreWebView2 is { } core)
+        {
+            _ = Run(core, ZoomScript(percent));
+            _ = UpdateZoomScriptAsync(core, percent);
+        }
+    }
+
+    private async Task UpdateZoomScriptAsync(CoreWebView2 core, int percent)
+    {
+        _zoomPercent = percent;
+        if (_zoomScriptId != null) core.RemoveScriptToExecuteOnDocumentCreated(_zoomScriptId);
+        _zoomScriptId = null;
+        if (percent != Zoom.Default) _zoomScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(ZoomScript(percent));
+    }
 
     /// <summary>
     /// Cosmetic rules depend on the site, so the document-start script is replaced for each
@@ -802,8 +858,29 @@ public sealed class BrowserTab
     };
 
     /// <summary>Loads an address. <paramref name="typed"/> marks it as typed in the omnibox, which ranks it higher in suggestions.</summary>
+    /// <summary>Marks the tab as showing the saved copy of <paramref name="originalUrl"/>: no scripts, no network. Call before it navigates.</summary>
+    public void MarkOffline(string originalUrl) => OfflineOf = originalUrl;
+
+    /// <summary>The page as an MHTML snapshot, for the reading list's offline copy; null when it can't be taken.</summary>
+    public async Task<string?> CaptureArchiveAsync()
+    {
+        if (_view?.CoreWebView2 is not { } core || Page != InternalPage.None || !Urls.IsWeb(Url) || OfflineOf != null) return null;
+        try
+        {
+            var json = await core.CallDevToolsProtocolMethodAsync("Page.captureSnapshot", "{\"format\":\"mhtml\"}");
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.GetProperty("data").GetString();
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or JsonException or KeyNotFoundException or ArgumentException)
+        {
+            Engine.Log($"Snapshot failed: {e.Message}");
+            return null;
+        }
+    }
+
     public async void Navigate(string url, Grid host, bool typed = false)
     {
+        OfflineOf = null;
         var page = PageFor(url);
         if (page != InternalPage.None)
         {

@@ -117,6 +117,32 @@ Built and checked in the running app:
   a "Continue" card with tabs closed in this window.
 - Passwords (FR-42): a switch in Settings, off by default; never in private windows or backups.
 - Permissions (FR-19): autoplay joins camera, microphone, location and notifications in the shield panel.
+- Zoom (FR-25): Ctrl+plus, Ctrl+minus, Ctrl+0 and Ctrl+wheel, remembered per site (`SiteSettings.TextZoom`),
+  with the level and buttons in the shield panel. Private windows keep it only while the window lives.
+  The WinUI WebView2 control has no zoom API and Chromium's own zoom can't be read back, so BrowsePocket
+  zooms the page with the CSS `zoom` property on the document, which Chromium lays out like browser zoom.
+  Viewport units and media queries therefore don't see the zoom, as they would with real browser zoom.
+- Share and copy link (FR-27): the Windows share sheet (`DataTransferManager`), and Copy link, in the menu.
+- QR code (FR-35): "Send to your phone" shows the page's address as a QR code, made on this PC and not in
+  private windows. Checked by decoding the rendered code with an independent reader (ZXing).
+- Bookmarks bar (W-06, FR-09): the "Bookmarks bar" folder under the toolbar, shown never, on the new-tab
+  page (default) or always (Settings, or Ctrl+Shift+B). Folders open as menus, what doesn't fit goes under
+  the » button, and a right-click edits, deletes or opens a bookmark in a new tab or private window.
+  "win.bookmarksBar" carries the choice in a backup; Android ignores the key.
+- Offline copies (FR-11): adding a page to the reading list also saves an MHTML snapshot
+  (`Page.captureSnapshot`) as `archives/<uuid>.mht`, the same name Android uses. The list opens the copy
+  with scripts off and every http(s) request refused (the server saw no request when one was opened);
+  a button opens the live page. Deleting an item deletes its copy.
+- App lock (FR-37): a PIN (salted PBKDF2-SHA256, 210,000 rounds, in `lock.json`, never in a backup) with
+  optional Windows Hello. Locks on start, when Windows locks and from the menu; the lock screen covers
+  every window, private ones too, and shortcuts do nothing while it shows. Five wrong PINs in a row wait
+  30 seconds, then twice as long each time, up to 15 minutes, and the wait survives a restart.
+  A forgotten PIN can't be recovered: clear BrowsePocket's data folder.
+- Jump list (W-08, FR-35): New tab, New window and New private window on the taskbar icon and the Start
+  tile's right-click menu (packaged builds). They are the command-line actions `--new-tab`, `--new-window`
+  and `--private-window`, which also work from a terminal.
+- Mica (W-10): the title bar and tab strip take the system's Mica backdrop; snap layouts come with the
+  system caption buttons.
 
 For tests, a debug build started with `BP_DATA_DIR=<folder>` uses that folder instead of
 `%LOCALAPPDATA%\BrowsePocket`, so tests never touch real data; `BP_TRACE=1` logs every exception as
@@ -148,7 +174,10 @@ faster (5 minutes becomes 10 seconds).
 
 Not verified yet:
 
-- The MSIX package hasn't been installed or run; it needs signing first.
+- The jump list is created only for the packaged app; this was set up in code but its entries haven't been looked at on the taskbar.
+- Windows Hello: the prompt opens over the lock screen with the app's message; a successful verification and
+  "Windows lock" locking haven't been exercised (the first needs the user, the second would lock this PC).
+- Share: the share sheet opens with the page's title and link; no target was used.
 - The default-browser registration (registry writes and the Default apps page) hasn't been exercised on this PC.
 - Permission prompts and the SmartScreen download block haven't been triggered by a real site.
 - Pop-ups opened by a real mouse click haven't been tried.
@@ -161,6 +190,7 @@ Not verified yet:
 Known gaps:
 
 - The MSIX is about 96 MB, because it bundles .NET and the Windows App SDK untrimmed. Trimming and a framework-dependent Windows App SDK build are needed to approach the design's 40 MB.
-- Reading-list offline copies from Android backups are kept and re-exported, but Windows doesn't make or open them yet.
-- No app lock, AI, tab groups or extensions yet.
-- Zoom uses WebView2's built-in keys (Ctrl+plus, Ctrl+minus, Ctrl+0, Ctrl+wheel), because the WinUI control has no zoom API.
+- No AI, first-run intro, tab groups or extensions yet. No drag-and-drop of a link or tab onto the bookmarks bar.
+- Zoom is the CSS `zoom` property, not Chromium's browser zoom (see Status), and a zoom change applies to the
+  tab where it was made; other tabs on the same site pick it up when they next load.
+- An offline copy keeps whatever the page looked like when it was saved, including its zoom.

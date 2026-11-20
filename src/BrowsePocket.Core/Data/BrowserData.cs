@@ -32,8 +32,34 @@ public sealed class BrowserData : IDisposable
     public static readonly IReadOnlySet<string> BackedUpPreferences = new HashSet<string>
     {
         "searchEngineId", "searchSuggestions", "blocking", "block3pCookies", "hideCookieBanners", "httpsOnly", "safeBrowsing", "gpc", "theme",
-        "readerTheme", "readerFontSize", "readerSerif",
+        "readerTheme", "readerFontSize", "readerSerif", "win.bookmarksBar",
     };
+
+    /// <summary>The most an offline copy may take: a page larger than this is saved to the list without a copy.</summary>
+    public const int MaxArchiveChars = 30_000_000;
+
+    /// <summary>The file for an archive name from the reading list; only the file name counts, so a crafted backup can't point elsewhere.</summary>
+    public string ArchivePath(string archiveFile) => Path.Combine(ArchiveDirectory, Path.GetFileName(archiveFile));
+
+    /// <summary>Stores an MHTML snapshot as the offline copy of a reading-list item (FR-11). Returns false when it is too large.</summary>
+    public bool SaveArchive(long itemId, string mhtml)
+    {
+        if (string.IsNullOrEmpty(mhtml) || mhtml.Length > MaxArchiveChars || ReadingList.ById(itemId) is not { } item) return false;
+        Directory.CreateDirectory(ArchiveDirectory);
+        var name = Guid.NewGuid().ToString("D") + ".mht";
+        File.WriteAllText(Path.Combine(ArchiveDirectory, name), mhtml, new System.Text.UTF8Encoding(false));
+        ReadingList.SetArchive(itemId, name);
+        if (item.ArchiveFile != null) TryDelete(ArchivePath(item.ArchiveFile));
+        return true;
+    }
+
+    /// <summary>Removes a reading-list item and its offline copy.</summary>
+    public void DeleteReadingItem(long id)
+    {
+        var item = ReadingList.ById(id);
+        ReadingList.Delete(id);
+        if (item?.ArchiveFile != null) TryDelete(ArchivePath(item.ArchiveFile));
+    }
 
     /// <summary>Writes a .browsepocket backup of this database to <paramref name="output"/>.</summary>
     public void Backup(Stream output, Settings settings, bool includeHistory, bool includeArchives, string password)
@@ -221,6 +247,7 @@ public sealed class BrowserData : IDisposable
         ["readerTheme"] = new("string", s.ReaderTheme),
         ["readerFontSize"] = new("int", s.ReaderFontSize.ToString()),
         ["readerSerif"] = new("boolean", Bool(s.ReaderSerif)),
+        ["win.bookmarksBar"] = new("string", s.BookmarksBar),
     };
 
     /// <summary>Applies the preferences BrowsePocket knows; anything else (phone-only, newer) is ignored.</summary>
@@ -245,6 +272,7 @@ public sealed class BrowserData : IDisposable
             ReaderTheme = S("readerTheme", s.ReaderTheme),
             ReaderFontSize = Math.Clamp(I("readerFontSize", s.ReaderFontSize), 16, 32),
             ReaderSerif = B("readerSerif", s.ReaderSerif),
+            BookmarksBar = S("win.bookmarksBar", s.BookmarksBar) is var bar && bar is "NEWTAB" or "ALWAYS" or "NEVER" ? bar : s.BookmarksBar,
         };
     }
 

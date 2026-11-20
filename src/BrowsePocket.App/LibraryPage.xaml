@@ -67,6 +67,10 @@
                                             ToolTipService.ToolTip="Edit" AutomationProperties.Name="Edit">
                                         <FontIcon Glyph="&#xE70F;" FontSize="14" />
                                     </Button>
+                                    <Button Style="{StaticResource NavButton}" Tag="{x:Bind}" Click="OnOpenOnline" Visibility="{x:Bind CanOpenOnline}"
+                                            ToolTipService.ToolTip="Open the live page" AutomationProperties.Name="Open the live page">
+                                        <FontIcon Glyph="&#xE774;" FontSize="14" />
+                                    </Button>
                                     <Button Style="{StaticResource NavButton}" Tag="{x:Bind}" Click="OnMarkRead" Visibility="{x:Bind CanMarkRead}"
                                             ToolTipService.ToolTip="Mark read or unread" AutomationProperties.Name="Mark read or unread">
                                         <FontIcon Glyph="&#xE73E;" FontSize="14" />

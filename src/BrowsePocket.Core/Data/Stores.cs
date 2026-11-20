@@ -271,6 +271,8 @@ public sealed class ReadingListStore(Database db)
 
     public ReadingItem? ByUrl(string url) => db.Query($"SELECT {Columns} FROM reading_list WHERE url = $1", Read, url).FirstOrDefault();
 
+    public ReadingItem? ById(long id) => db.Query($"SELECT {Columns} FROM reading_list WHERE id = $1", Read, id).FirstOrDefault();
+
     public bool Add(string url, string title, string excerpt = "")
     {
         if (!Urls.IsWeb(url) || ByUrl(url) != null) return false;
@@ -290,7 +292,7 @@ public sealed class ReadingListStore(Database db)
         db.Insert("INSERT INTO reading_list (url, title, excerpt, archiveFile, savedAt, readAt) VALUES ($1, $2, $3, $4, $5, $6)",
             item.Url, item.Title, item.Excerpt ?? "", archive, item.SavedAt, item.ReadAt);
 
-    internal void SetArchive(long id, string archive) => db.Execute("UPDATE reading_list SET archiveFile = $2 WHERE id = $1", id, archive);
+    public void SetArchive(long id, string archive) => db.Execute("UPDATE reading_list SET archiveFile = $2 WHERE id = $1", id, archive);
 }
 
 /// <summary>

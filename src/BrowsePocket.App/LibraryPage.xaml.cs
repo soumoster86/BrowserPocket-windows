@@ -21,6 +21,8 @@ public sealed class LibraryRow
     public bool CanEdit { get; init; }
     public bool CanMarkRead { get; init; }
     public bool CanDelete { get; init; } = true;
+    /// <summary>A reading-list item with an offline copy: the row opens the copy, and this button the live page.</summary>
+    public bool CanOpenOnline { get; init; }
     public string Section { get; init; } = "";
 }
 
@@ -62,6 +64,7 @@ public sealed partial class LibraryPage : UserControl
 
     public void Refresh()
     {
+        Owner?.RefreshBookmarksBar();
         var bookmarks = _section == "bookmarks";
         var downloads = _section == "downloads";
         UpButton.Visibility = bookmarks && _folder != null ? Visibility.Visible : Visibility.Collapsed;
@@ -153,13 +156,16 @@ public sealed partial class LibraryPage : UserControl
         .Select(r => new LibraryRow
         {
             Title = r.Title,
-            Detail = (r.ReadAt != null ? "Read · " : "") + Urls.Short(r.Url),
+            Detail = (r.ReadAt != null ? "Read · " : "") + (HasCopy(r) ? "Offline copy · " : "") + Urls.Short(r.Url),
             Glyph = r.ReadAt != null ? "" : "",
             Url = r.Url,
             Id = r.Id,
             CanMarkRead = true,
+            CanOpenOnline = HasCopy(r),
             Section = "reading",
         }).ToList();
+
+    private static bool HasCopy(ReadingItem item) => item.ArchiveFile != null && File.Exists(Engine.Data.ArchivePath(item.ArchiveFile));
 
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -168,6 +174,7 @@ public sealed partial class LibraryPage : UserControl
 
     private void OnRowClick(object sender, ItemClickEventArgs e)
     {
+        Engine.Log($"Library row clicked: {(e.ClickedItem as LibraryRow)?.Title}");
         if (e.ClickedItem is not LibraryRow { IsHeader: false } row) return;
         if (row.IsFolder)
         {
@@ -176,7 +183,15 @@ public sealed partial class LibraryPage : UserControl
             Refresh();
             return;
         }
-        if (row.Section == "reading") Engine.Data.ReadingList.MarkRead(row.Id, true);
+        if (row.Section == "reading")
+        {
+            Engine.Data.ReadingList.MarkRead(row.Id, true);
+            if (row.CanOpenOnline && Engine.Data.ReadingList.ById(row.Id) is { } saved)
+            {
+                Owner?.OpenOfflineCopy(saved);
+                return;
+            }
+        }
         if (Urls.IsWeb(row.Url)) Owner?.OpenUrl(row.Url, newTab: BrowserWindow.IsCtrlDown());
     }
 
@@ -197,7 +212,7 @@ public sealed partial class LibraryPage : UserControl
                 Engine.Data.History.Delete(row.Id);
                 break;
             case "reading":
-                Engine.Data.ReadingList.Delete(row.Id);
+                Engine.Data.DeleteReadingItem(row.Id);
                 break;
             case "bookmarks":
                 if (row.IsFolder && Owner != null && Engine.Data.Bookmarks.Children(row.Id).Count > 0 &&
@@ -208,6 +223,13 @@ public sealed partial class LibraryPage : UserControl
                 break;
         }
         Refresh();
+    }
+
+    private void OnOpenOnline(object sender, RoutedEventArgs e)
+    {
+        var row = Row(sender);
+        Engine.Data.ReadingList.MarkRead(row.Id, true);
+        Owner?.OpenUrl(row.Url, newTab: BrowserWindow.IsCtrlDown());
     }
 
     private void OnMarkRead(object sender, RoutedEventArgs e)

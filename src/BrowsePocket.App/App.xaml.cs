@@ -36,31 +36,61 @@ public partial class App : Application
     {
         _queue = DispatcherQueue.GetForCurrentThread();
         Engine.Start();
+        LockService.Start();
         StartTabJanitor();
-        var url = AddressFrom(AppInstance.GetCurrent().GetActivatedEventArgs());
+        _ = JumpListService.UpdateAsync();
+        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+        var url = AddressFrom(activation);
+        var action = ActionFrom(activation);
         var session = Engine.Sessions.Load();
         if (session.Windows.Count == 0)
         {
-            OpenWindow(isPrivate: false, url != null ? [url] : []);
+            RunAction(action, OpenWindow(isPrivate: false, url != null ? [url] : []), freshWindow: true);
             return;
         }
         BrowserWindow? last = null;
         foreach (var saved in session.Windows)
             last = OpenWindow(isPrivate: false, saved.Tabs.Select(t => t.Url).ToList(), saved.Selected, saved.Tabs.Select(t => t.Title).ToList());
         if (url != null) last?.OpenTab(url, select: true);
+        RunAction(action, last, freshWindow: false);
+    }
+
+    /// <summary>What a jump-list item asked for: a new tab, window or private window.</summary>
+    private void RunAction(LaunchAction action, BrowserWindow? window, bool freshWindow)
+    {
+        switch (action)
+        {
+            case LaunchAction.PrivateWindow:
+                OpenWindow(true, []);
+                break;
+            case LaunchAction.NewWindow when !freshWindow:
+                OpenWindow(false, []);
+                break;
+            case LaunchAction.NewTab when !freshWindow:
+                window?.OpenTab(null, select: true);
+                break;
+        }
     }
 
     /// <summary>A second launch handed its activation over: open its link in the window used last.</summary>
     internal void OnRedirected(AppActivationArguments args)
     {
         var url = AddressFrom(args);
+        var action = ActionFrom(args);
         _queue?.TryEnqueue(() =>
         {
-            var window = _lastActive ?? _windows.LastOrDefault(w => !w.IsPrivate) ?? OpenWindow(false, []);
+            var existing = _lastActive ?? _windows.LastOrDefault(w => !w.IsPrivate);
+            var window = existing ?? OpenWindow(false, []);
             if (url != null) window.OpenTab(url, select: true);
-            window.Activate();
+            RunAction(action, window, freshWindow: existing == null);
+            if (action != LaunchAction.PrivateWindow) window.Activate();
         });
     }
+
+    private static LaunchAction ActionFrom(AppActivationArguments args) =>
+        args.Data is ILaunchActivatedEventArgs { Arguments.Length: > 0 } launch
+            ? LaunchActions.FromCommandLine(SplitArguments(launch.Arguments))
+            : LaunchActions.FromCommandLine(System.Environment.GetCommandLineArgs().Skip(1).ToList());
 
     /// <summary>The web address or local page an activation carries: a protocol link, a file, or the command line.</summary>
     private static string? AddressFrom(AppActivationArguments args)

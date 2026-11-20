@@ -29,6 +29,11 @@ public sealed partial class SettingsPage : UserControl
         {
             var s = Engine.Settings;
             ThemeChoice.SelectedIndex = s.Theme switch { "LIGHT" => 1, "DARK" => 2, _ => 0 };
+            AppLockToggle.IsOn = s.AppLock && LockService.HasPin;
+            LockOptions.Visibility = AppLockToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
+            LockMethodChoice.SelectedIndex = s.LockMethod == "PIN" ? 1 : 0;
+            LockOnWindowsToggle.IsOn = s.LockOnWindowsLock;
+            BarChoice.SelectedIndex = s.BookmarksBar switch { "NEVER" => 0, "ALWAYS" => 2, _ => 1 };
             var engines = Engine.Data.SearchEngines.All();
             EngineChoice.ItemsSource = engines;
             EngineChoice.SelectedItem = SearchEngine.Current(engines, s.SearchEngineId);
@@ -218,8 +223,70 @@ public sealed partial class SettingsPage : UserControl
             "clearonexit" => s with { ClearHistoryOnExit = on },
             "askwhere" => s with { AskWhereToSave = on },
             "serif" => s with { ReaderSerif = on },
+            "winlock" => s with { LockOnWindowsLock = on },
             _ => s,
         });
+    }
+
+    private async void OnAppLockToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || Owner == null) return;
+        var on = AppLockToggle.IsOn;
+        if (on == Engine.Settings.AppLock && on == LockService.HasPin) return;
+        void Reset(bool value)
+        {
+            _loading = true;
+            AppLockToggle.IsOn = value;
+            _loading = false;
+        }
+        if (on)
+        {
+            var pin = await LockDialogs.AskNewPinAsync(Owner, "Set a PIN for BrowsePocket");
+            if (pin == null)
+            {
+                Reset(false);
+                return;
+            }
+            await LockService.SetPinAsync(pin);
+            Engine.UpdateSettings(s => s with { AppLock = true });
+        }
+        else
+        {
+            if (!await LockDialogs.AskCurrentPinAsync(Owner, "Turn off the app lock?", "Enter your PIN to turn the lock off."))
+            {
+                Reset(true);
+                return;
+            }
+            LockService.ClearPin();
+            Engine.UpdateSettings(s => s with { AppLock = false });
+        }
+        LockOptions.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnLockMethodChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        var method = LockMethodChoice.SelectedIndex == 1 ? "PIN" : "HELLO";
+        Engine.UpdateSettings(s => s with { LockMethod = method });
+    }
+
+    private async void OnChangePin(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null) return;
+        if (!await LockDialogs.AskCurrentPinAsync(Owner, "Change your PIN", "Enter your current PIN first.")) return;
+        var pin = await LockDialogs.AskNewPinAsync(Owner, "Choose a new PIN");
+        if (pin == null) return;
+        await LockService.SetPinAsync(pin);
+        Owner.ShowNote("PIN changed");
+    }
+
+    private void OnLockNowFromSettings(object sender, RoutedEventArgs e) => LockService.Lock();
+
+    private void OnBarChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        var mode = BarChoice.SelectedIndex switch { 0 => "NEVER", 2 => "ALWAYS", _ => "NEWTAB" };
+        Engine.UpdateSettings(s => s with { BookmarksBar = mode });
     }
 
     private void OnReaderThemeChanged(object sender, SelectionChangedEventArgs e)

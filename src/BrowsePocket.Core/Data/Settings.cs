@@ -28,6 +28,14 @@ public sealed record Settings
     public bool AskWhereToSave { get; init; }
     public bool ClearHistoryOnExit { get; init; }
     public long LastBackup { get; init; }
+    /// <summary>When the bookmarks bar shows (W-06): NEWTAB (new-tab page only), ALWAYS or NEVER. Windows only: "win.bookmarksBar" in a backup.</summary>
+    public string BookmarksBar { get; init; } = "NEWTAB";
+    /// <summary>The app lock (FR-37). Never part of a backup.</summary>
+    public bool AppLock { get; init; }
+    /// <summary>HELLO (Windows Hello, with the PIN as the way out when Hello isn't set up) or PIN.</summary>
+    public string LockMethod { get; init; } = "HELLO";
+    /// <summary>Lock again when Windows locks.</summary>
+    public bool LockOnWindowsLock { get; init; } = true;
 }
 
 /// <summary>A small JSON file, written atomically so a crash mid-write never leaves it half-written.</summary>

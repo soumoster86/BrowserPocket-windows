@@ -40,6 +40,8 @@ public static class SiteInfo
         panel.Children.Add(Toggle("Allow pop-ups without a click", site.Popups == true, editable,
             on => window.UpdateSite(tab, s => s with { Popups = on ? true : null }, reload: false)));
 
+        panel.Children.Add(ZoomRow(window, tab));
+
         panel.Children.Add(new TextBlock { Text = "Permissions", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
         foreach (var (kind, label) in new[]
                  {
@@ -87,6 +89,36 @@ public static class SiteInfo
             Engine.Log($"Clear site failed: {e.Message}");
         }
         tab.ReloadOrStop();
+    }
+
+    /// <summary>Zoom for this site (FR-25): smaller, larger and back to 100%.</summary>
+    private static Grid ZoomRow(BrowserWindow window, BrowserTab tab)
+    {
+        var grid = new Grid { ColumnSpacing = 4 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        for (var i = 0; i < 3; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(new TextBlock { Text = "Zoom", VerticalAlignment = VerticalAlignment.Center });
+        var level = new Button { Content = Zoom.Label(window.ZoomFor(tab.Url)), MinWidth = 72 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(level, "Reset zoom to 100%");
+        var smaller = new Button { Content = "−", MinWidth = 36 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(smaller, "Zoom out");
+        var larger = new Button { Content = "+", MinWidth = 36 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(larger, "Zoom in");
+        void Change(int direction)
+        {
+            window.ZoomStep(direction);
+            level.Content = Zoom.Label(window.ZoomFor(tab.Url));
+        }
+        smaller.Click += (_, _) => Change(-1);
+        larger.Click += (_, _) => Change(1);
+        level.Click += (_, _) => Change(0);
+        Grid.SetColumn(smaller, 1);
+        Grid.SetColumn(level, 2);
+        Grid.SetColumn(larger, 3);
+        grid.Children.Add(smaller);
+        grid.Children.Add(level);
+        grid.Children.Add(larger);
+        return grid;
     }
 
     private static Grid Line(string glyph, string text)

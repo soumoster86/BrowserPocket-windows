@@ -61,6 +61,13 @@ public sealed partial class BrowserWindow : Window
         Title = isPrivate ? "BrowsePocket — Private" : "BrowsePocket";
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
+        // Mica behind the tab strip (W-10). The toolbar and the page area stay solid Pocket surfaces,
+        // so only the title bar takes the wallpaper's tint. Snap layouts come with the system caption buttons.
+        if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
+        {
+            SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
+            Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        }
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 820));
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "BrowsePocket.ico");
         if (File.Exists(icon)) AppWindow.SetIcon(icon);
@@ -83,6 +90,8 @@ public sealed partial class BrowserWindow : Window
             < 18 => "Good afternoon",
             _ => "Good evening",
         };
+        LockScreen.Owner = this;
+        LockService.Changed += ApplyLock;
         Library.Owner = this;
         SettingsView.Owner = this;
         DownloadsPanel.Owner = this;
@@ -95,13 +104,39 @@ public sealed partial class BrowserWindow : Window
         {
             Engine.SettingsChanged -= OnSettingsChanged;
             Engine.Downloads.Started -= OnDownloadStarted;
+            LockService.Changed -= ApplyLock;
         };
         Omnibox.Loaded += (_, _) => _omniboxText = FindChild<TextBox>(Omnibox);
 
         if (urls.Count == 0) OpenTab(null, select: true);
         for (var i = 0; i < urls.Count; i++) OpenTab(urls[i], select: i == selected, title: titles?.ElementAtOrDefault(i));
         if (Tabs.SelectedItem == null && Tabs.TabItems.Count > 0) Tabs.SelectedIndex = 0;
+        ApplyLock();
     }
+
+    // ---- App lock (FR-37) ------------------------------------------------------------------------
+
+    /// <summary>Shows or hides the lock screen, and hides the pages themselves while it is up.</summary>
+    private void ApplyLock()
+    {
+        var locked = LockService.Locked;
+        LockMenuItem.Visibility = LockService.Enabled ? Visibility.Visible : Visibility.Collapsed;
+        if (locked == (LockScreen.Visibility == Visibility.Visible)) return;
+        ContentHostGrid.Visibility = locked ? Visibility.Collapsed : Visibility.Visible;
+        LockScreen.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
+        if (locked)
+        {
+            CloseFind();
+            LockScreen.OnShown();
+        }
+        else
+        {
+            LockScreen.OnHidden();
+            _current?.Focus();
+        }
+    }
+
+    private void OnLockNow(object sender, RoutedEventArgs e) => LockService.Lock();
 
     public bool IsPrivate { get; }
 
@@ -112,6 +147,7 @@ public sealed partial class BrowserWindow : Window
 
     private void OnSettingsChanged()
     {
+        ApplyLock();
         if (!IsPrivate) ApplyTheme();
         foreach (var tab in _tabs)
         {
@@ -132,6 +168,10 @@ public sealed partial class BrowserWindow : Window
     };
 
     private bool IsDark => Root.ActualTheme == ElementTheme.Dark;
+
+    /// <summary>A Pocket colour for this window's theme (private windows are dark whatever the app theme is).</summary>
+    public Microsoft.UI.Xaml.Media.Brush ThemeBrush(string key) =>
+        (Microsoft.UI.Xaml.Media.Brush)((ResourceDictionary)Application.Current.Resources.ThemeDictionaries[IsDark ? "Dark" : "Light"])[key];
 
     // ---- Tabs ----------------------------------------------------------------------------
 
@@ -503,13 +543,13 @@ public sealed partial class BrowserWindow : Window
         ShieldIcon.Opacity = tab.BlockingOnHere ? 1 : 0.4;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ShieldButton,
             tab.BlockingOnHere ? SiteInfo.Plural(tab.Blocked) : "Blocking is off for this site");
-        SecurityIcon.Glyph = tab.Page != InternalPage.None ? "" : tab.IsBlank ? ""
+        SecurityIcon.Glyph = tab.OfflineOf != null ? "\uE7C3" : tab.Page != InternalPage.None ? "" : tab.IsBlank ? ""
             : tab.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "" : "";
         SiteButton.IsEnabled = web;
         ReaderButton.Visibility = web && (tab.Readerable || tab.ReaderOpen) ? Visibility.Visible : Visibility.Collapsed;
         StarButton.Visibility = web && !IsPrivate ? Visibility.Visible : Visibility.Collapsed;
         if (web && !IsPrivate) StarIcon.Glyph = Engine.Data.Bookmarks.IsBookmarked(tab.Url) ? "" : "";
-        if (!_omniboxFocused) Omnibox.Text = DisplayText(tab.Url);
+        if (!_omniboxFocused) Omnibox.Text = tab.OfflineOf != null ? "Saved copy of " + Urls.Short(tab.OfflineOf) : DisplayText(tab.Url);
 
         var problem = tab.InsecureFallbackUrl is { } insecure ? ("This site isn't secure", $"{Urls.DisplayHost(insecure)} doesn't support an encrypted connection, and HTTPS-only mode stopped the page from loading over plain http. Anything you send to it could be read by others on the network.")
             : tab.Crashed ? ("This page crashed", "Something went wrong while showing this page. The rest of BrowsePocket is fine.")
@@ -525,6 +565,7 @@ public sealed partial class BrowserWindow : Window
             ErrorReload.Visibility = tab.InsecureFallbackUrl != null ? Visibility.Collapsed : Visibility.Visible;
         }
         UpdateDownloadsButton();
+        RefreshBookmarksBar();
     }
 
     /// <summary>On a results page the address bar shows the search words instead of the address.</summary>
@@ -701,7 +742,76 @@ public sealed partial class BrowserWindow : Window
             ShowNote("Private windows don't save to the reading list.");
             return;
         }
-        ShowNote(Engine.Data.ReadingList.Add(_current.Url, _current.Title) ? "Saved to your reading list" : "Already in your reading list");
+        var tab = _current;
+        var url = tab.Url;
+        if (!Engine.Data.ReadingList.Add(url, tab.Title))
+        {
+            ShowNote("Already in your reading list");
+            return;
+        }
+        ShowNote("Saved to your reading list");
+        _ = SaveOfflineCopyAsync(tab, url);
+    }
+
+    /// <summary>Takes an MHTML snapshot of the page for the list item (FR-11) and says when it is kept.</summary>
+    private async Task SaveOfflineCopyAsync(BrowserTab tab, string url)
+    {
+        var mhtml = await tab.CaptureArchiveAsync();
+        if (mhtml == null || Engine.Data.ReadingList.ByUrl(url) is not { } item) return;
+        var saved = await Task.Run(() =>
+        {
+            try
+            {
+                return Engine.Data.SaveArchive(item.Id, mhtml);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Engine.Log($"Offline copy not saved: {e.Message}");
+                return false;
+            }
+        });
+        if (saved) ShowNote("Saved to your reading list, with an offline copy");
+    }
+
+    /// <summary>Opens a reading-list item's saved copy in a new tab: no scripts, and no network.</summary>
+    public void OpenOfflineCopy(ReadingItem item)
+    {
+        Engine.Log($"Opening offline copy {item.ArchiveFile}");
+        if (item.ArchiveFile == null || !File.Exists(Engine.Data.ArchivePath(item.ArchiveFile)))
+        {
+            ShowNote("The saved copy is missing. Opening the page instead.");
+            OpenUrl(item.Url);
+            return;
+        }
+        var tab = OpenTab(new Uri(Engine.Data.ArchivePath(item.ArchiveFile)).AbsoluteUri, select: true, title: item.Title);
+        tab.MarkOffline(item.Url);
+    }
+
+    // ---- Share, copy link, QR code (FR-27, FR-35) -------------------------------------------------
+
+    private BrowserTab? SharablePage => _current is { Page: InternalPage.None } tab && Urls.IsWeb(tab.Url) ? tab : null;
+
+    private void OnCopyLink(object sender, RoutedEventArgs e)
+    {
+        if (SharablePage is not { } tab) return;
+        Sharing.CopyLink(tab.Url);
+        ShowNote("Link copied");
+    }
+
+    private void OnShare(object sender, RoutedEventArgs e)
+    {
+        if (SharablePage is { } tab) Sharing.Share(this, tab.Title, tab.Url);
+    }
+
+    private async void OnShowQr(object sender, RoutedEventArgs e)
+    {
+        if (SharablePage is not { } tab) return;
+        if (IsPrivate)
+        {
+            ShowNote("Private windows don't make QR codes.");
+            return;
+        }
+        await Sharing.ShowQrAsync(this, tab.Title, tab.Url);
     }
 
     // ---- Site info (FR-13, FR-19) ---------------------------------------------------------
@@ -720,6 +830,37 @@ public sealed partial class BrowserWindow : Window
         Engine.Data.Sites.Put(change(Engine.Data.Sites.For(tab.Url)));
         if (reload) tab.ReloadOrStop();
         UpdateToolbar();
+    }
+
+    // ---- Zoom (FR-25) ----------------------------------------------------------------------
+
+    /// <summary>Zoom set in a private window lives only while the window does, and is not saved with the site.</summary>
+    private readonly Dictionary<string, int> _privateZoom = [];
+
+    /// <summary>The zoom level for a page: the site's saved level, or 100.</summary>
+    public int ZoomFor(string url)
+    {
+        if (!Urls.IsWeb(url)) return Zoom.Default;
+        if (IsPrivate) return _privateZoom.GetValueOrDefault(Urls.Origin(url), Zoom.Default);
+        return Zoom.Clamp(Engine.Data.Sites.For(url).TextZoom ?? Zoom.Default);
+    }
+
+    /// <summary>One step in (+1) or out (-1), or back to 100 (0), for the selected page.</summary>
+    public void ZoomStep(int direction)
+    {
+        if (LockService.Locked) return;
+        if (_current is not { Page: InternalPage.None } tab || !Urls.IsWeb(tab.Url)) return;
+        SetZoom(tab, Zoom.Step(ZoomFor(tab.Url), direction));
+    }
+
+    public void SetZoom(BrowserTab tab, int percent)
+    {
+        percent = Zoom.Clamp(percent);
+        if (IsPrivate) _privateZoom[Urls.Origin(tab.Url)] = percent;
+        else Engine.Data.Sites.Put(Engine.Data.Sites.For(tab.Url) with { TextZoom = percent == Zoom.Default ? null : percent });
+        tab.SetZoom(percent);
+        Engine.Log($"Zoom {percent}% for {Urls.DisplayHost(tab.Url)}");
+        ShowNote($"Zoom {Zoom.Label(percent)} for {Urls.DisplayHost(tab.Url)}");
     }
 
     // ---- Reader view (FR-22) --------------------------------------------------------------
@@ -1084,6 +1225,11 @@ public sealed partial class BrowserWindow : Window
         VirtualKey.Tab => "Tab",
         VirtualKey.Delete => "Delete",
         (VirtualKey)188 => "Comma",
+        (VirtualKey)187 => "Equal",
+        (VirtualKey)189 => "Minus",
+        VirtualKey.Add => "NumpadAdd",
+        VirtualKey.Subtract => "NumpadSubtract",
+        VirtualKey.NumberPad0 => "Numpad0",
         _ => null,
     };
 
@@ -1091,6 +1237,12 @@ public sealed partial class BrowserWindow : Window
     {
         void Add(VirtualKeyModifiers modifiers, VirtualKey key, Action action)
         {
+            // While the app is locked, shortcuts do nothing: the pages are hidden and must stay untouched.
+            var unguarded = action;
+            action = () =>
+            {
+                if (!LockService.Locked) unguarded();
+            };
             var accelerator = new KeyboardAccelerator { Modifiers = modifiers, Key = key };
             accelerator.Invoked += (_, args) =>
             {
@@ -1131,12 +1283,20 @@ public sealed partial class BrowserWindow : Window
         Add(VirtualKeyModifiers.None, VirtualKey.F3, () => FindStep(forward: true));
         Add(VirtualKeyModifiers.Shift, VirtualKey.F3, () => FindStep(forward: false));
         Add(ctrl, VirtualKey.H, () => OpenInternal(InternalPage.Library, "history"));
+        Add(ctrlShift, VirtualKey.B, ToggleBookmarksBar);
         Add(ctrlShift, VirtualKey.O, () => OpenInternal(InternalPage.Library, "bookmarks"));
         Add(ctrl, VirtualKey.J, () => OpenInternal(InternalPage.Library, "downloads"));
         Add(ctrl, (VirtualKey)188, () => OpenInternal(InternalPage.Settings)); // Ctrl+,
         Add(ctrlShift, VirtualKey.Delete, () => _ = SettingsPage.ClearBrowsingDataAsync(this));
         Add(VirtualKeyModifiers.None, VirtualKey.F9, () => _ = ToggleReaderAsync());
-        // Zoom (Ctrl+plus, Ctrl+minus, Ctrl+0, Ctrl+wheel) is handled by WebView2 itself.
+        // Zoom (FR-25): Ctrl+plus, Ctrl+minus and Ctrl+0, with Ctrl+wheel forwarded by the page script.
+        Add(ctrl, (VirtualKey)187, () => ZoomStep(1));
+        Add(ctrlShift, (VirtualKey)187, () => ZoomStep(1));
+        Add(ctrl, VirtualKey.Add, () => ZoomStep(1));
+        Add(ctrl, (VirtualKey)189, () => ZoomStep(-1));
+        Add(ctrl, VirtualKey.Subtract, () => ZoomStep(-1));
+        Add(ctrl, VirtualKey.Number0, () => ZoomStep(0));
+        Add(ctrl, VirtualKey.NumberPad0, () => ZoomStep(0));
         for (var i = 1; i <= 9; i++)
         {
             var n = i;

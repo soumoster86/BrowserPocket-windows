@@ -64,7 +64,7 @@ public static class Engine
     private static HttpClient CreateHttp()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("BrowsePocket/0.2");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("BrowsePocket/0.3");
         return http;
     }
 

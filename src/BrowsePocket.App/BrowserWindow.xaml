@@ -11,6 +11,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -153,18 +154,42 @@
                         <MenuFlyoutItem Text="Downloads" KeyboardAcceleratorTextOverride="Ctrl+J" Click="OnOpenDownloadsLibrary" />
                         <MenuFlyoutItem Text="Add to reading list" Click="OnAddToReadingList" />
                         <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Text="Copy link" Click="OnCopyLink" />
+                        <MenuFlyoutItem Text="Share…" Click="OnShare" />
+                        <MenuFlyoutItem Text="Send to your phone (QR code)" Click="OnShowQr" />
+                        <MenuFlyoutSeparator />
                         <MenuFlyoutItem Text="Print…" KeyboardAcceleratorTextOverride="Ctrl+P" Click="OnPrint" />
                         <MenuFlyoutItem Text="Save page as PDF…" Click="OnSavePdf" />
                         <MenuFlyoutItem Text="Find on page" KeyboardAcceleratorTextOverride="Ctrl+F" Click="OnFind" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem Text="Clear browsing data…" KeyboardAcceleratorTextOverride="Ctrl+Shift+Del" Click="OnClearData" />
                         <MenuFlyoutItem Text="Settings" KeyboardAcceleratorTextOverride="Ctrl+," Click="OnOpenSettings" />
+                        <MenuFlyoutItem x:Name="LockMenuItem" Text="Lock BrowsePocket" Click="OnLockNow" Visibility="Collapsed" />
                     </MenuFlyout>
                 </Button.Flyout>
             </Button>
         </Grid>
 
-        <Grid x:Name="ContentHostGrid" Grid.Row="2">
+        <!-- Bookmarks bar (W-06): the "Bookmarks bar" folder, with the ones that don't fit under the overflow button. -->
+        <Grid x:Name="BarHost" Grid.Row="2" Visibility="Collapsed" Padding="8,2" Background="{ThemeResource PocketSurface}"
+              BorderBrush="{ThemeResource PocketOutline}" BorderThickness="0,0,0,1" SizeChanged="OnBarSizeChanged">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel x:Name="BarItems" Orientation="Horizontal" Spacing="2" />
+            <TextBlock x:Name="BarEmpty" Text="Bookmarks you add with the star appear here." Opacity="0.7" FontSize="12"
+                       VerticalAlignment="Center" Margin="8,0" Visibility="Collapsed" />
+            <Button x:Name="BarOverflow" Grid.Column="1" Style="{StaticResource NavButton}" MinHeight="30" Visibility="Collapsed"
+                    ToolTipService.ToolTip="More bookmarks" AutomationProperties.Name="More bookmarks">
+                <FontIcon Glyph="&#xE76C;" FontSize="12" />
+                <Button.Flyout>
+                    <MenuFlyout x:Name="BarOverflowMenu" Placement="BottomEdgeAlignedRight" />
+                </Button.Flyout>
+            </Button>
+        </Grid>
+
+        <Grid x:Name="ContentHostGrid" Grid.Row="3" Background="{ThemeResource PocketBackground}">
             <!-- New-tab page (FR-08), shown while the selected tab has no address. -->
             <ScrollViewer x:Name="NewTabPage" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
                 <StackPanel Width="640" Margin="24,64,24,24" Spacing="20" HorizontalAlignment="Center">
@@ -266,5 +291,8 @@
             <InfoBar x:Name="Note" IsOpen="False" Severity="Informational" VerticalAlignment="Bottom" HorizontalAlignment="Center"
                      Margin="16" MaxWidth="560" IsClosable="True" />
         </Grid>
+
+        <!-- App lock (FR-37): covers everything, tabs included, until the PIN or Windows Hello is given. -->
+        <local:LockOverlay x:Name="LockScreen" Grid.RowSpan="4" Visibility="Collapsed" />
     </Grid>
 </Window>

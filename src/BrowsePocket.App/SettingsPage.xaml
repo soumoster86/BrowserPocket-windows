@@ -37,6 +37,11 @@
                     <x:String>Dark</x:String>
                 </RadioButtons>
                 <TextBlock Text="Private windows are always dark." Style="{StaticResource Hint}" />
+                <ComboBox x:Name="BarChoice" Header="Bookmarks bar (Ctrl+Shift+B)" MinWidth="260" SelectionChanged="OnBarChanged">
+                    <x:String>Never</x:String>
+                    <x:String>On the new-tab page only</x:String>
+                    <x:String>Always</x:String>
+                </ComboBox>
             </StackPanel>
 
             <!-- Search -->
@@ -77,6 +82,23 @@
                 <TextBlock x:Name="BlockerStatus" Style="{StaticResource Hint}" />
                 <TextBlock Style="{StaticResource Hint}"
                            Text="BrowsePocket itself collects nothing. The web engine, Microsoft Edge WebView2, sends Microsoft diagnostic data according to your Windows diagnostic data setting (Settings › Privacy and security › Diagnostics and feedback)." />
+            </StackPanel>
+
+            <!-- App lock (FR-37) -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="App lock" Style="{StaticResource CardTitle}" />
+                <ToggleSwitch x:Name="AppLockToggle" Header="Ask for a PIN to open BrowsePocket" Toggled="OnAppLockToggled" />
+                <StackPanel x:Name="LockOptions" Spacing="10" Visibility="Collapsed">
+                    <ComboBox x:Name="LockMethodChoice" Header="Unlock with" MinWidth="320" SelectionChanged="OnLockMethodChanged">
+                        <x:String>Windows Hello, or my PIN</x:String>
+                        <x:String>My PIN only</x:String>
+                    </ComboBox>
+                    <ToggleSwitch x:Name="LockOnWindowsToggle" Header="Lock when Windows locks" Toggled="OnToggle" Tag="winlock" />
+                    <Button Content="Change PIN…" Click="OnChangePin" />
+                    <Button Content="Lock BrowsePocket now" Click="OnLockNowFromSettings" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="The lock covers every window, private ones too, when BrowsePocket starts and when Windows locks. It is not a backup of anything and isn't part of a backup file: the PIN stays on this PC as a salted hash." />
             </StackPanel>
 
             <!-- Site settings -->

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="BrowsePocket.App.LockOverlay"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- The lock landing page (design doc 5.1): covers the whole window, tabs included. -->
+    <Grid Background="{ThemeResource PocketBackground}">
+        <StackPanel MaxWidth="360" Margin="24" Spacing="14" VerticalAlignment="Center" HorizontalAlignment="Center">
+            <Border Width="72" Height="72" CornerRadius="36" Background="{ThemeResource PocketContainer}" HorizontalAlignment="Center">
+                <FontIcon Glyph="&#xE72E;" FontSize="30" Foreground="{ThemeResource PocketOnContainer}" />
+            </Border>
+            <TextBlock Text="BrowsePocket is locked" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock x:Name="Hint" Text="Enter your PIN to open your tabs." Opacity="0.75" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+            <PasswordBox x:Name="PinBox" PlaceholderText="PIN" AutomationProperties.Name="PIN" KeyDown="OnPinKeyDown" MaxLength="32" />
+            <TextBlock x:Name="Problem" Foreground="{ThemeResource PocketPrimary}" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center" Visibility="Collapsed" />
+            <Button x:Name="UnlockButton" Content="Unlock" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="OnUnlock" />
+            <Button x:Name="HelloButton" Content="Use Windows Hello" HorizontalAlignment="Stretch" Click="OnHello" Visibility="Collapsed" />
+            <TextBlock Text="Designed with ❤️ by SouMoster" Opacity="0.6" FontSize="12" HorizontalAlignment="Center" Margin="0,16,0,0" />
+        </StackPanel>
+    </Grid>
+</UserControl>
