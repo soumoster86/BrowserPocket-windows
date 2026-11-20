@@ -46,6 +46,9 @@ public sealed partial class SettingsPage : UserControl
             GpcToggle.IsOn = s.Gpc;
             SmartScreenToggle.IsOn = s.SafeBrowsing;
             LookalikeToggle.IsOn = s.LookalikeWarnings;
+            IdmCard.Visibility = IdmService.Available ? Visibility.Visible : Visibility.Collapsed;
+            IdmDownloadsToggle.IsOn = s.SendDownloadsToIdm;
+            IdmBarToggle.IsOn = s.IdmMediaBar;
             ClearOnExitToggle.IsOn = s.ClearHistoryOnExit;
             AskWhereToggle.IsOn = s.AskWhereToSave;
             ReaderThemeChoice.SelectedItem = ReaderThemeChoice.Items.Contains(s.ReaderTheme) ? s.ReaderTheme : "Auto";
@@ -222,6 +225,8 @@ public sealed partial class SettingsPage : UserControl
             "gpc" => s with { Gpc = on },
             "smartscreen" => s with { SafeBrowsing = on },
             "lookalike" => s with { LookalikeWarnings = on },
+            "idmdownloads" => s with { SendDownloadsToIdm = on },
+            "idmbar" => s with { IdmMediaBar = on },
             "clearonexit" => s with { ClearHistoryOnExit = on },
             "askwhere" => s with { AskWhereToSave = on },
             "serif" => s with { ReaderSerif = on },

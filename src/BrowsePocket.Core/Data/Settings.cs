@@ -15,6 +15,12 @@ public sealed record Settings
     public bool HttpsOnly { get; init; }
     public bool SafeBrowsing { get; init; } = true;
 
+    /// <summary>Hand every download to Internet Download Manager instead of BrowsePocket's own list (Windows, when IDM is installed).</summary>
+    public bool SendDownloadsToIdm { get; init; }
+
+    /// <summary>Offer "Download this video" for videos and audio a page plays (needs IDM).</summary>
+    public bool IdmMediaBar { get; init; } = true;
+
     /// <summary>Warn before opening an address made to look like a well-known site (Windows only).</summary>
     public bool LookalikeWarnings { get; init; } = true;
     public bool Gpc { get; init; } = true;

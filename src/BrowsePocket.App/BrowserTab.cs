@@ -336,7 +336,8 @@ public sealed class BrowserTab
         core.NewWindowRequested += OnNewWindowRequested;
         core.PermissionRequested += OnPermissionRequested;
         core.ContextMenuRequested += OnContextMenuRequested;
-        core.DownloadStarting += (_, e) =>
+        core.WebResourceResponseReceived += OnResponseReceived;
+        core.DownloadStarting += async (_, e) =>
         {
             // A link that turned out to be a download leaves the tab on the page it was on. WebView2
             // may report the navigation as failed before or after this event, so both places clean up.
@@ -346,6 +347,25 @@ public sealed class BrowserTab
             // A download typed into a new tab leaves the new-tab page showing.
             Url = Urls.IsWeb(core.Source) ? core.Source : "";
             Notify();
+            // Internet Download Manager takes the file instead, when the person chose that; if it can't, BrowsePocket saves it.
+            if (!IsPrivate && Engine.Settings.SendDownloadsToIdm && IdmService.CanHandle(e.DownloadOperation.Uri))
+            {
+                var deferral = e.GetDeferral();
+                try
+                {
+                    if (await IdmService.SendAsync(core, e.DownloadOperation.Uri, core.Source))
+                    {
+                        e.Cancel = true;
+                        _owner.ShowNote("Sent to Internet Download Manager");
+                        return;
+                    }
+                }
+                finally
+                {
+                    deferral.Complete();
+                }
+                _owner.ShowNote("Internet Download Manager didn't take it, so BrowsePocket is saving it.");
+            }
             // A tab with a running download is never suspended or discarded.
             var operation = e.DownloadOperation;
             _downloads++;
@@ -422,6 +442,18 @@ public sealed class BrowserTab
             });
         }
 
+        // Internet Download Manager (never from a private window): links, images, videos and audio.
+        if (!IsPrivate && IdmService.Available)
+        {
+            var media = target.Kind is CoreWebView2ContextMenuTargetKind.Video or CoreWebView2ContextMenuTargetKind.Audio
+                && target.HasSourceUri && Urls.IsWeb(target.SourceUri) ? target.SourceUri : null;
+            var (idmUrl, idmLabel) = media != null ? (media, target.Kind == CoreWebView2ContextMenuTargetKind.Audio ? "Download audio with IDM" : "Download video with IDM")
+                : image != null ? (image, "Download image with IDM")
+                : link != null ? (link, "Download link with IDM")
+                : (null, "");
+            if (idmUrl != null) Add(idmLabel, () => _ = SendToIdmAsync(idmUrl));
+        }
+
         if (custom.Count == 0) return;
         // WebView2 offers "Open link in new window" itself; ours open a tab or a private window instead.
         for (var i = items.Count - 1; i >= 0; i--)
@@ -432,6 +464,45 @@ public sealed class BrowserTab
         var at = 0;
         foreach (var item in custom) items.Insert(at++, item);
         items.Insert(at, environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+    }
+
+    // ---- Internet Download Manager -------------------------------------------------------------
+
+    private readonly List<MediaFind> _media = [];
+
+    /// <summary>Videos, audio and streams this page has loaded, newest last (at most six); empty in private tabs or without IDM.</summary>
+    public IReadOnlyList<MediaFind> MediaFinds => _media;
+
+    /// <summary>The person closed the "Download this video" bar for this page.</summary>
+    public bool MediaBarDismissed { get; set; }
+
+    /// <summary>Sends an address to IDM with this page's cookies, and says how it went.</summary>
+    public async Task SendToIdmAsync(string url)
+    {
+        if (Core is not { } core) return;
+        var sent = await IdmService.SendAsync(core, url, core.Source);
+        _owner.ShowNote(sent ? "Sent to Internet Download Manager" : "Internet Download Manager couldn't take that. Is it installed and allowed to run?");
+    }
+
+    private void OnResponseReceived(CoreWebView2 core, CoreWebView2WebResourceResponseReceivedEventArgs e)
+    {
+        if (IsPrivate || !Engine.Settings.IdmMediaBar || !IdmService.Available) return;
+        try
+        {
+            var response = e.Response;
+            string? Header(string name) => response.Headers.Contains(name) ? response.Headers.GetHeader(name) : null;
+            long? length = long.TryParse(Header("Content-Length"), out var l) ? l : null;
+            var find = MediaSniffer.Classify(e.Request.Uri, response.StatusCode, Header("Content-Type"), length, Header("Content-Range"));
+            if (find == null) return;
+            _media.RemoveAll(m => m.Key == find.Key);
+            _media.Add(find);
+            if (_media.Count > 6) _media.RemoveAt(0);
+            Notify();
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        {
+            Engine.Log($"Media check failed: {ex.Message}");
+        }
     }
 
     /// <summary>A secret for this run of the app, so a page can't post fake shortcut messages.</summary>
@@ -563,6 +634,8 @@ public sealed class BrowserTab
         if (!e.IsRedirected)
         {
             Blocked = 0;
+            _media.Clear();
+            MediaBarDismissed = false;
             _requests = 0;
             _handlerTicks = 0;
             _maxHandlerTicks = 0;

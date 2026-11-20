@@ -98,6 +98,11 @@ Built and checked in the running app:
   paypal.github.io) stops on a page offering the real site or "Continue anyway". Checked on the PC, nothing sent.
 - Engine health: if the WebView2 Runtime isn't installed, a page says so with a link to Microsoft and a "Check again"
   button. When Windows installs a newer engine while the app runs, a banner offers "Restart BrowsePocket" (tabs come back).
+- Internet Download Manager (only when IDM is installed; never from private windows): right-click a link, image,
+  video or audio for "Download with IDM"; a "Download this video" bar appears when a page loads a whole video or audio
+  file or a stream playlist; and Settings can send every download to IDM. IDM is called through its own COM interface
+  (`ICIDMLinkTransmitter`) with the page's cookies and address, and shows its usual "Download File Info" window.
+  Pieces of adaptive streams (YouTube chunks, `.ts`/`.m4s` segments) are deliberately not offered.
 - Reader view with Day, Sepia and Night, text size and serif, scripts off.
 - Settings: theme, search engine and custom engines, privacy switches, SmartScreen, clear on exit, site settings, downloads, reader, default browser, backup and restore, About.
 - Memory (NFR-06): hidden tabs are suspended after 5 minutes and discarded after 30, and all at
@@ -189,6 +194,9 @@ Not verified yet:
   `BP_FAKE_ENGINE_UPDATE=1`; neither was seen with a real uninstalled runtime or a real engine update, and the
   banner's "Restart BrowsePocket" button hasn't been pressed. "Continue anyway" and "Go to" on the look-alike
   page weren't pressed either, to avoid loading a real look-alike site.
+- IDM: the bar and the "send all downloads" switch were tried against a local test server (IDM took the file, with the
+  page's cookie); the right-click "Download with IDM" entries, the multi-file chooser and real video sites weren't.
+  Sites that stream in pieces or through `blob:` addresses (YouTube and most TV sites) can't be caught this way.
 - The look-alike list is short and fixed (it can miss a brand, and may flag a real site close to a brand's name).
 - Pop-ups opened by a real mouse click haven't been tried.
 - Tab drag-and-drop (tear-off and moving between windows) and the hover preview weren't confirmed

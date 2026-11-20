@@ -109,6 +109,8 @@ public sealed partial class BrowserWindow : Window
             LockService.Changed -= ApplyLock;
         };
         Omnibox.Loaded += (_, _) => _omniboxText = FindChild<TextBox>(Omnibox);
+        Tabs.Loaded += (_, _) => HideAcceleratorTips(Tabs);
+        Tabs.TabItemsChanged += (_, _) => HideAcceleratorTips(Tabs);
 
         if (urls.Count == 0) OpenTab(null, select: true);
         for (var i = 0; i < urls.Count; i++) OpenTab(urls[i], select: i == selected, title: titles?.ElementAtOrDefault(i));
@@ -578,8 +580,42 @@ public sealed partial class BrowserWindow : Window
             // The warning leads to safety first: the real site is the main button, going back the second.
             ErrorBack.Visibility = tab.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
         }
+        var finds = web && imitation == null && !IsPrivate && !tab.MediaBarDismissed && Engine.Settings.IdmMediaBar && IdmService.Available
+            ? tab.MediaFinds : [];
+        MediaBar.Visibility = finds.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (finds.Count > 0)
+        {
+            MediaText.Text = finds.Count > 1 ? $"Download media ({finds.Count})…" : finds[0].Kind == "audio" ? "Download this audio" : "Download this video";
+            ToolTipService.SetToolTip(MediaButton, finds.Count > 1 ? "Choose what to download with Internet Download Manager" : finds[0].Describe() + " — with Internet Download Manager");
+        }
         UpdateDownloadsButton();
         RefreshBookmarksBar();
+    }
+
+    private void OnMediaDownload(object sender, RoutedEventArgs e)
+    {
+        if (_current is not { } tab || tab.MediaFinds.Count == 0) return;
+        if (tab.MediaFinds.Count == 1)
+        {
+            _ = tab.SendToIdmAsync(tab.MediaFinds[0].Url);
+            return;
+        }
+        var menu = new MenuFlyout();
+        foreach (var find in tab.MediaFinds.Reverse())
+        {
+            var item = new MenuFlyoutItem { Text = $"{find.Describe()} — {Urls.Short(find.Url)}" };
+            var url = find.Url;
+            item.Click += (_, _) => _ = tab.SendToIdmAsync(url);
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(MediaButton);
+    }
+
+    private void OnMediaDismiss(object sender, RoutedEventArgs e)
+    {
+        if (_current == null) return;
+        _current.MediaBarDismissed = true;
+        UpdateToolbar();
     }
 
     /// <summary>On a results page the address bar shows the search words instead of the address.</summary>
@@ -712,6 +748,20 @@ public sealed partial class BrowserWindow : Window
     {
         Omnibox.Focus(FocusState.Keyboard);
         _omniboxText?.SelectAll();
+    }
+
+    /// <summary>
+    /// WinUI shows a "Ctrl+T" bubble over any control that owns a shortcut whenever Ctrl is held or the
+    /// control gets focus. The tab strip's own buttons (and every tab) own such shortcuts; the menu lists them instead.
+    /// </summary>
+    private static void HideAcceleratorTips(DependencyObject parent)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is UIElement element) element.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+            HideAcceleratorTips(child);
+        }
     }
 
     private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject

@@ -64,6 +64,15 @@
                 <StackPanel x:Name="CustomEngines" Spacing="4" />
             </StackPanel>
 
+            <!-- Internet Download Manager: shown only when IDM is installed. -->
+            <StackPanel x:Name="IdmCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                <TextBlock Text="Internet Download Manager" Style="{StaticResource CardTitle}" />
+                <ToggleSwitch x:Name="IdmDownloadsToggle" Header="Send downloads to Internet Download Manager" Toggled="OnToggle" Tag="idmdownloads" />
+                <ToggleSwitch x:Name="IdmBarToggle" Header="Offer “Download this video” for videos and audio on a page" Toggled="OnToggle" Tag="idmbar" />
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="Right-click a link, image, video or audio and choose “Download with IDM” at any time. IDM gets the page's address and cookies for that file so downloads behind a sign-in work. Nothing is sent from private windows. Videos that a site streams in pieces (YouTube, most TV sites) can't be caught this way." />
+            </StackPanel>
+
             <!-- Privacy and security -->
             <StackPanel Style="{StaticResource Card}">
                 <TextBlock Text="Privacy and security" Style="{StaticResource CardTitle}" />
