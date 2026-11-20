@@ -98,7 +98,7 @@ Built and checked in the running app:
   paypal.github.io) stops on a page offering the real site or "Continue anyway". Checked on the PC, nothing sent.
 - Engine health: if the WebView2 Runtime isn't installed, a page says so with a link to Microsoft and a "Check again"
   button. When Windows installs a newer engine while the app runs, a banner offers "Restart BrowsePocket" (tabs come back).
-- Internet Download Manager (only when IDM is installed; never from private windows): right-click a link, image,
+- Internet Download Manager (only when IDM is installed; private windows too, with a note that IDM keeps its own list): right-click a link, image,
   video or audio for "Download with IDM"; a "Download this video" bar appears when a page loads a whole video or audio
   file or a stream playlist; and Settings can send every download to IDM. IDM is called through its own COM interface
   (`ICIDMLinkTransmitter`) with the page's cookies and address, and shows its usual "Download File Info" window.

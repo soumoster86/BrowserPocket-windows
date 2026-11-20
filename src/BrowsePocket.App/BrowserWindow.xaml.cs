@@ -580,7 +580,7 @@ public sealed partial class BrowserWindow : Window
             // The warning leads to safety first: the real site is the main button, going back the second.
             ErrorBack.Visibility = tab.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
         }
-        var finds = web && imitation == null && !IsPrivate && !tab.MediaBarDismissed && Engine.Settings.IdmMediaBar && IdmService.Available
+        var finds = web && imitation == null && !tab.MediaBarDismissed && Engine.Settings.IdmMediaBar && IdmService.Available
             ? tab.MediaFinds : [];
         MediaBar.Visibility = finds.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (finds.Count > 0)

@@ -7,7 +7,7 @@ namespace BrowsePocket.App;
 /// <summary>
 /// Hands downloads to Internet Download Manager through its own COM interface (the one IDM's browser
 /// add-ons use), with the page's cookies and address so files behind a sign-in still download.
-/// IDM then shows its usual "Download File Info" window. BrowsePocket never sends anything from a private window.
+/// IDM then shows its usual "Download File Info" window.
 /// </summary>
 public static class IdmService
 {

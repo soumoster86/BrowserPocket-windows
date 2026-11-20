@@ -348,7 +348,7 @@ public sealed class BrowserTab
             Url = Urls.IsWeb(core.Source) ? core.Source : "";
             Notify();
             // Internet Download Manager takes the file instead, when the person chose that; if it can't, BrowsePocket saves it.
-            if (!IsPrivate && Engine.Settings.SendDownloadsToIdm && IdmService.CanHandle(e.DownloadOperation.Uri))
+            if (Engine.Settings.SendDownloadsToIdm && IdmService.CanHandle(e.DownloadOperation.Uri))
             {
                 var deferral = e.GetDeferral();
                 try
@@ -356,7 +356,7 @@ public sealed class BrowserTab
                     if (await IdmService.SendAsync(core, e.DownloadOperation.Uri, core.Source))
                     {
                         e.Cancel = true;
-                        _owner.ShowNote("Sent to Internet Download Manager");
+                        _owner.ShowNote("Sent to Internet Download Manager" + PrivateNote);
                         return;
                     }
                 }
@@ -442,8 +442,8 @@ public sealed class BrowserTab
             });
         }
 
-        // Internet Download Manager (never from a private window): links, images, videos and audio.
-        if (!IsPrivate && IdmService.Available)
+        // Internet Download Manager: links, images, videos and audio.
+        if (IdmService.Available)
         {
             var media = target.Kind is CoreWebView2ContextMenuTargetKind.Video or CoreWebView2ContextMenuTargetKind.Audio
                 && target.HasSourceUri && Urls.IsWeb(target.SourceUri) ? target.SourceUri : null;
@@ -470,23 +470,26 @@ public sealed class BrowserTab
 
     private readonly List<MediaFind> _media = [];
 
-    /// <summary>Videos, audio and streams this page has loaded, newest last (at most six); empty in private tabs or without IDM.</summary>
+    /// <summary>Videos, audio and streams this page has loaded, newest last (at most six); empty without IDM.</summary>
     public IReadOnlyList<MediaFind> MediaFinds => _media;
 
     /// <summary>The person closed the "Download this video" bar for this page.</summary>
     public bool MediaBarDismissed { get; set; }
+
+    /// <summary>IDM keeps its own list of what it downloaded, which a private window can't clean up; the note says so.</summary>
+    private string PrivateNote => IsPrivate ? ". IDM keeps its own record of it." : "";
 
     /// <summary>Sends an address to IDM with this page's cookies, and says how it went.</summary>
     public async Task SendToIdmAsync(string url)
     {
         if (Core is not { } core) return;
         var sent = await IdmService.SendAsync(core, url, core.Source);
-        _owner.ShowNote(sent ? "Sent to Internet Download Manager" : "Internet Download Manager couldn't take that. Is it installed and allowed to run?");
+        _owner.ShowNote(sent ? "Sent to Internet Download Manager" + PrivateNote : "Internet Download Manager couldn't take that. Is it installed and allowed to run?");
     }
 
     private void OnResponseReceived(CoreWebView2 core, CoreWebView2WebResourceResponseReceivedEventArgs e)
     {
-        if (IsPrivate || !Engine.Settings.IdmMediaBar || !IdmService.Available) return;
+        if (!Engine.Settings.IdmMediaBar || !IdmService.Available) return;
         try
         {
             var response = e.Response;
