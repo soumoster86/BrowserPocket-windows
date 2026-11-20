@@ -57,6 +57,24 @@ public sealed class BrowserTab
         Navigate(url, host);
     }
 
+    /// <summary>Hosts the user chose to open although their name imitates a well-known site, this session.</summary>
+    public static readonly HashSet<string> AllowedLookalikeHosts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Set while the page waits behind the look-alike warning: what the address imitates.</summary>
+    public LookalikeMatch? Imitation { get; private set; }
+
+    private string? _lookalikeUrl;
+
+    /// <summary>The user chose to open the page the look-alike warning stopped, for this host and this session.</summary>
+    public void ContinueLookalike(Grid host)
+    {
+        if (_lookalikeUrl is not { } url) return;
+        AllowedLookalikeHosts.Add(Urls.Host(url));
+        Imitation = null;
+        _lookalikeUrl = null;
+        Navigate(url, host);
+    }
+
     public BrowserTab(BrowserWindow owner, bool isPrivate, string? url, string? title)
     {
         _owner = owner;
@@ -502,6 +520,20 @@ public sealed class BrowserTab
             _owner.OpenUrl(uri, newTab: true);
             return;
         }
+        if (Engine.Settings.LookalikeWarnings && Urls.IsWeb(uri) && !AllowedLookalikeHosts.Contains(Urls.Host(uri))
+            && BrowsePocket.Browser.Lookalike.Check(Urls.Host(uri)) is { } imitation)
+        {
+            // An address made to pass for a well-known site (paypa1.com): stop before it loads and let the person decide.
+            e.Cancel = true;
+            Imitation = imitation;
+            _lookalikeUrl = uri;
+            InsecureFallbackUrl = null;
+            Url = uri;
+            Error = null;
+            Loading = false;
+            Notify();
+            return;
+        }
         if (Engine.Settings.HttpsOnly && uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !Domains.IsLocal(Urls.Host(uri))
             && !AllowedInsecureHosts.Contains(Urls.Host(uri)))
         {
@@ -541,6 +573,8 @@ public sealed class BrowserTab
         _pageHost = Urls.Host(uri);
         Crashed = false;
         Error = null;
+        Imitation = null;
+        _lookalikeUrl = null;
         Readerable = false;
         ReaderOpen = false;
         Loading = true;

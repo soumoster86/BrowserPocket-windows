@@ -14,6 +14,9 @@ public sealed record Settings
     public bool HideCookieBanners { get; init; } = true;
     public bool HttpsOnly { get; init; }
     public bool SafeBrowsing { get; init; } = true;
+
+    /// <summary>Warn before opening an address made to look like a well-known site (Windows only).</summary>
+    public bool LookalikeWarnings { get; init; } = true;
     public bool Gpc { get; init; } = true;
     /// <summary>Block third-party cookies (FR-15). Same key as Android's block3pCookies.</summary>
     public bool Block3pCookies { get; init; } = true;

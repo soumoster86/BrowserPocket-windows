@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="BrowsePocket.App.RuntimeMissingWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Background="{ThemeResource PocketBackground}">
+        <StackPanel MaxWidth="480" Margin="32" Spacing="16" VerticalAlignment="Center">
+            <FontIcon Glyph="&#xE7BA;" FontSize="40" Foreground="{ThemeResource PocketPrimary}" HorizontalAlignment="Left" />
+            <TextBlock Text="BrowsePocket needs Microsoft Edge WebView2" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource PocketMuted}"
+                       Text="BrowsePocket draws web pages with the Microsoft Edge WebView2 Runtime, which Windows 11 includes and updates for you. It isn't on this PC, or it has been removed. Install it from Microsoft, then choose Check again." />
+            <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="{ThemeResource PocketPrimary}" Visibility="Collapsed" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Get WebView2 from Microsoft" Style="{StaticResource AccentButtonStyle}" Click="OnGetRuntime" />
+                <Button Content="Check again" Click="OnCheckAgain" />
+                <Button Content="Close" Click="OnClose" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>

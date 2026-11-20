@@ -45,6 +45,7 @@ public sealed partial class SettingsPage : UserControl
             PasswordsToggle.IsOn = s.SavePasswords;
             GpcToggle.IsOn = s.Gpc;
             SmartScreenToggle.IsOn = s.SafeBrowsing;
+            LookalikeToggle.IsOn = s.LookalikeWarnings;
             ClearOnExitToggle.IsOn = s.ClearHistoryOnExit;
             AskWhereToggle.IsOn = s.AskWhereToSave;
             ReaderThemeChoice.SelectedItem = ReaderThemeChoice.Items.Contains(s.ReaderTheme) ? s.ReaderTheme : "Auto";
@@ -220,6 +221,7 @@ public sealed partial class SettingsPage : UserControl
             "passwords" => s with { SavePasswords = on },
             "gpc" => s with { Gpc = on },
             "smartscreen" => s with { SafeBrowsing = on },
+            "lookalike" => s with { LookalikeWarnings = on },
             "clearonexit" => s with { ClearHistoryOnExit = on },
             "askwhere" => s with { AskWhereToSave = on },
             "serif" => s with { ReaderSerif = on },

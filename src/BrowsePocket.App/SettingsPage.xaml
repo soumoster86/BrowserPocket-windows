@@ -77,6 +77,8 @@
                 <ToggleSwitch x:Name="GpcToggle" Header="Ask sites not to sell or share my data (Global Privacy Control)" Toggled="OnToggle" Tag="gpc" />
                 <ToggleSwitch x:Name="SmartScreenToggle" Header="Microsoft Defender SmartScreen" Toggled="OnToggle" Tag="smartscreen" />
                 <TextBlock Text="Checks sites and downloads with Microsoft to warn you about phishing and malware. Turning it off makes BrowsePocket less safe." Style="{StaticResource Hint}" />
+                <ToggleSwitch x:Name="LookalikeToggle" Header="Warn about look-alike addresses" Toggled="OnToggle" Tag="lookalike" />
+                <TextBlock Text="Stops you for a moment before a site whose name imitates a well-known one, such as paypa1.com. BrowsePocket checks this on your PC; nothing is sent anywhere." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="ClearOnExitToggle" Header="Clear history when the last window closes" Toggled="OnToggle" Tag="clearonexit" />
                 <Button Content="Clear browsing data…" Click="OnClearData" />
                 <TextBlock x:Name="BlockerStatus" Style="{StaticResource Hint}" />

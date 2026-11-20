@@ -100,8 +100,10 @@ public sealed partial class BrowserWindow : Window
         Engine.SettingsChanged += OnSettingsChanged;
         Engine.Downloads.Started += OnDownloadStarted;
         Engine.Downloads.Items.CollectionChanged += (_, _) => UpdateDownloadsButton();
+        Engine.EngineUpdateAvailable += ShowEngineUpdate;
         Closed += (_, _) =>
         {
+            Engine.EngineUpdateAvailable -= ShowEngineUpdate;
             Engine.SettingsChanged -= OnSettingsChanged;
             Engine.Downloads.Started -= OnDownloadStarted;
             LockService.Changed -= ApplyLock;
@@ -111,6 +113,7 @@ public sealed partial class BrowserWindow : Window
         if (urls.Count == 0) OpenTab(null, select: true);
         for (var i = 0; i < urls.Count; i++) OpenTab(urls[i], select: i == selected, title: titles?.ElementAtOrDefault(i));
         if (Tabs.SelectedItem == null && Tabs.TabItems.Count > 0) Tabs.SelectedIndex = 0;
+        if (Engine.EngineUpdateReady) ShowEngineUpdate();
         ApplyLock();
     }
 
@@ -551,7 +554,10 @@ public sealed partial class BrowserWindow : Window
         if (web && !IsPrivate) StarIcon.Glyph = Engine.Data.Bookmarks.IsBookmarked(tab.Url) ? "" : "";
         if (!_omniboxFocused) Omnibox.Text = tab.OfflineOf != null ? "Saved copy of " + Urls.Short(tab.OfflineOf) : DisplayText(tab.Url);
 
-        var problem = tab.InsecureFallbackUrl is { } insecure ? ("This site isn't secure", $"{Urls.DisplayHost(insecure)} doesn't support an encrypted connection, and HTTPS-only mode stopped the page from loading over plain http. Anything you send to it could be read by others on the network.")
+        var imitation = tab.Imitation;
+        if (imitation != null) SecurityIcon.Glyph = ""; // a held address gets a warning, not a padlock
+        var problem = imitation != null ? ($"{Urls.DisplayHost(tab.Url)} may be pretending to be {imitation.Brand}", $"{imitation.Why} Sites like this are used to steal passwords and card details. Only continue if you know and trust this address.")
+            : tab.InsecureFallbackUrl is { } insecure ?("This site isn't secure", $"{Urls.DisplayHost(insecure)} doesn't support an encrypted connection, and HTTPS-only mode stopped the page from loading over plain http. Anything you send to it could be read by others on the network.")
             : tab.Crashed ? ("This page crashed", "Something went wrong while showing this page. The rest of BrowsePocket is fine.")
             : tab.Error is { } error ? ("This page can't be shown", error)
             : default;
@@ -561,8 +567,16 @@ public sealed partial class BrowserWindow : Window
             ErrorTitle.Text = problem.Item1;
             ErrorText.Text = problem.Item2;
             ErrorBack.Visibility = tab.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
-            ErrorContinue.Visibility = tab.InsecureFallbackUrl != null ? Visibility.Visible : Visibility.Collapsed;
-            ErrorReload.Visibility = tab.InsecureFallbackUrl != null ? Visibility.Collapsed : Visibility.Visible;
+            var held = tab.InsecureFallbackUrl != null || imitation != null;
+            ErrorContinue.Visibility = held ? Visibility.Visible : Visibility.Collapsed;
+            ErrorContinue.Content = imitation != null ? "Continue to this site anyway" : "Continue to the http page";
+            ErrorReload.Visibility = held ? Visibility.Collapsed : Visibility.Visible;
+            var real = imitation?.RealSite is { Length: > 0 } site ? site : null;
+            ErrorGoReal.Visibility = real != null ? Visibility.Visible : Visibility.Collapsed;
+            ErrorGoReal.Content = real != null ? $"Go to {real}" : "";
+            ErrorGoReal.Tag = real;
+            // The warning leads to safety first: the real site is the main button, going back the second.
+            ErrorBack.Visibility = tab.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
         }
         UpdateDownloadsButton();
         RefreshBookmarksBar();
@@ -711,7 +725,30 @@ public sealed partial class BrowserWindow : Window
         return null;
     }
 
-    private void OnContinueInsecure(object sender, RoutedEventArgs e) => _current?.ContinueInsecure(ContentHostGrid);
+    private void OnContinueInsecure(object sender, RoutedEventArgs e)
+    {
+        if (_current?.Imitation != null) _current.ContinueLookalike(ContentHostGrid);
+        else _current?.ContinueInsecure(ContentHostGrid);
+    }
+
+    /// <summary>Windows installed a newer web engine; this one keeps running the old one until BrowsePocket restarts.</summary>
+    private void ShowEngineUpdate()
+    {
+        var privateOpen = App.Current?.Windows.Any(w => w.IsPrivate) == true;
+        EngineBar.Message = "Windows updated the web engine that draws pages. Restart BrowsePocket to use it; your tabs come back as they were"
+            + (privateOpen ? ", except private windows, which close." : ".");
+        EngineBar.IsOpen = true;
+    }
+
+    private void OnRestartForEngine(object sender, RoutedEventArgs e)
+    {
+        if (!App.Current!.RestartForEngineUpdate()) ShowNote("BrowsePocket couldn't restart itself. Close it and open it again.");
+    }
+
+    private void OnGoToRealSite(object sender, RoutedEventArgs e)
+    {
+        if (_current != null && ErrorGoReal.Tag is string site) Navigate(_current, "https://" + site, typed: true);
+    }
 
     private void OnBack(object sender, RoutedEventArgs e)
     {

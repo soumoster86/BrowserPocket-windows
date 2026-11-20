@@ -118,7 +118,45 @@ public static class Engine
             EnableTrackingPrevention = true,
             AreBrowserExtensionsEnabled = false,
         };
-        return await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(DataDirectory, "EBWebView"), options);
+        var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(DataDirectory, "EBWebView"), options);
+        // Windows updates the engine in the background; this process keeps running the old one until it restarts.
+        environment.NewBrowserVersionAvailable += (_, _) => MarkEngineUpdateReady("a newer version was installed");
+#if DEBUG
+        if (System.Environment.GetEnvironmentVariable("BP_FAKE_ENGINE_UPDATE") == "1")
+            _ = Task.Delay(TimeSpan.FromSeconds(8)).ContinueWith(_ => App.Current?.RunOnUi(() => MarkEngineUpdateReady("test")), TaskScheduler.Default);
+#endif
+        return environment;
+    }
+
+    /// <summary>The installed WebView2 Runtime's version, or null when it isn't installed.</summary>
+    public static string? RuntimeVersion()
+    {
+#if DEBUG
+        if (System.Environment.GetEnvironmentVariable("BP_FAKE_NO_RUNTIME") == "1") return null;
+#endif
+        try
+        {
+            return CoreWebView2Environment.GetAvailableBrowserVersionString() is { Length: > 0 } version ? version : null;
+        }
+        catch (Exception e) when (e is FileNotFoundException or System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            Log($"WebView2 runtime not found: {e.GetType().Name}: {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>True once Windows installed a newer engine than the one this process started with.</summary>
+    public static bool EngineUpdateReady { get; private set; }
+
+    /// <summary>Raised on the UI thread when a newer engine is waiting for a restart, so every window can say so.</summary>
+    public static event Action? EngineUpdateAvailable;
+
+    private static void MarkEngineUpdateReady(string reason)
+    {
+        if (EngineUpdateReady) return;
+        EngineUpdateReady = true;
+        Log($"Engine update ready: {reason}");
+        EngineUpdateAvailable?.Invoke();
     }
 
     private static readonly Lock LogLock = new();

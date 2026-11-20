@@ -93,6 +93,11 @@ Built and checked in the running app:
 - Pop-ups only right after a real click or key press. WebView2 reports timer-driven pop-ups as user-initiated, so a page script reports trusted input instead.
 - Shortcuts work while a page has focus: a script forwards BrowsePocket's own keys, with a per-run secret, because WebView2 keeps keys from XAML accelerators.
 - Downloads panel (progress, pause, cancel, show in folder), Downloads folder or ask each time, a confirmation for program files, SmartScreen blocks shown as blocked.
+- Look-alike address warning (Settings › Privacy, on by default): before a page loads, an address made to pass for
+  one of about 50 well-known sites (paypa1.com, rnicrosoft.com, a Cyrillic "а" in paypal, paypal.com.sign-in.net,
+  paypal.github.io) stops on a page offering the real site or "Continue anyway". Checked on the PC, nothing sent.
+- Engine health: if the WebView2 Runtime isn't installed, a page says so with a link to Microsoft and a "Check again"
+  button. When Windows installs a newer engine while the app runs, a banner offers "Restart BrowsePocket" (tabs come back).
 - Reader view with Day, Sepia and Night, text size and serif, scripts off.
 - Settings: theme, search engine and custom engines, privacy switches, SmartScreen, clear on exit, site settings, downloads, reader, default browser, backup and restore, About.
 - Memory (NFR-06): hidden tabs are suspended after 5 minutes and discarded after 30, and all at
@@ -180,6 +185,11 @@ Not verified yet:
 - Share: the share sheet opens with the page's title and link; no target was used.
 - The default-browser registration (registry writes and the Default apps page) hasn't been exercised on this PC.
 - Permission prompts and the SmartScreen download block haven't been triggered by a real site.
+- The missing-runtime page was shown with a debug switch (`BP_FAKE_NO_RUNTIME=1`) and the update banner with
+  `BP_FAKE_ENGINE_UPDATE=1`; neither was seen with a real uninstalled runtime or a real engine update, and the
+  banner's "Restart BrowsePocket" button hasn't been pressed. "Continue anyway" and "Go to" on the look-alike
+  page weren't pressed either, to avoid loading a real look-alike site.
+- The look-alike list is short and fixed (it can miss a brand, and may flag a real site close to a brand's name).
 - Pop-ups opened by a real mouse click haven't been tried.
 - Tab drag-and-drop (tear-off and moving between windows) and the hover preview weren't confirmed
   with real mouse input: synthetic mouse events don't start a real drag or show tooltips. Moving a

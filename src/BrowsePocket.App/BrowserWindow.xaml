@@ -171,7 +171,15 @@
         </Grid>
 
         <!-- Bookmarks bar (W-06): the "Bookmarks bar" folder, with the ones that don't fit under the overflow button. -->
-        <Grid x:Name="BarHost" Grid.Row="2" Visibility="Collapsed" Padding="8,2" Background="{ThemeResource PocketSurface}"
+        <StackPanel Grid.Row="2">
+        <!-- A newer web engine is installed: restart to use it (the engine fixes web security holes). -->
+        <InfoBar x:Name="EngineBar" IsOpen="False" Severity="Warning" IsClosable="True" CornerRadius="0"
+                 Title="Security update ready">
+            <InfoBar.ActionButton>
+                <Button x:Name="EngineRestart" Content="Restart BrowsePocket" Click="OnRestartForEngine" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+        <Grid x:Name="BarHost" Visibility="Collapsed" Padding="8,2" Background="{ThemeResource PocketSurface}"
               BorderBrush="{ThemeResource PocketOutline}" BorderThickness="0,0,0,1" SizeChanged="OnBarSizeChanged">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -188,6 +196,7 @@
                 </Button.Flyout>
             </Button>
         </Grid>
+        </StackPanel>
 
         <Grid x:Name="ContentHostGrid" Grid.Row="3" Background="{ThemeResource PocketBackground}">
             <!-- New-tab page (FR-08), shown while the selected tab has no address. -->
@@ -262,6 +271,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button x:Name="ErrorReload" Content="Reload" Style="{StaticResource AccentButtonStyle}" Click="OnReload" />
                         <Button x:Name="ErrorBack" Content="Back to safety" Click="OnBack" />
+                        <Button x:Name="ErrorGoReal" Style="{StaticResource AccentButtonStyle}" Click="OnGoToRealSite" Visibility="Collapsed" />
                         <Button x:Name="ErrorContinue" Content="Continue to the http page" Click="OnContinueInsecure" Visibility="Collapsed" />
                     </StackPanel>
                 </StackPanel>

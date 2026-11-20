@@ -35,11 +35,31 @@ public partial class App : Application
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
         _queue = DispatcherQueue.GetForCurrentThread();
+        _activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+        if (Engine.RuntimeVersion() == null)
+        {
+            // Without the WebView2 Runtime there is nothing to draw a page with: say so, with where to get it.
+            _missingRuntime = new RuntimeMissingWindow();
+            _missingRuntime.Activate();
+            return;
+        }
+        StartBrowsing();
+    }
+
+    private AppActivationArguments? _activation;
+    private RuntimeMissingWindow? _missingRuntime;
+    private bool _started;
+
+    /// <summary>Opens the browser windows: at launch, or after the missing-runtime page found the runtime installed.</summary>
+    internal void StartBrowsing()
+    {
+        _started = true;
+        _missingRuntime = null;
         Engine.Start();
         LockService.Start();
         StartTabJanitor();
         _ = JumpListService.UpdateAsync();
-        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+        var activation = _activation ?? AppInstance.GetCurrent().GetActivatedEventArgs();
         var url = AddressFrom(activation);
         var action = ActionFrom(activation);
         var session = Engine.Sessions.Load();
@@ -79,6 +99,11 @@ public partial class App : Application
         var action = ActionFrom(args);
         _queue?.TryEnqueue(() =>
         {
+            if (!_started)
+            {
+                _missingRuntime?.Activate();
+                return;
+            }
             var existing = _lastActive ?? _windows.LastOrDefault(w => !w.IsPrivate);
             var window = existing ?? OpenWindow(false, []);
             if (url != null) window.OpenTab(url, select: true);
@@ -211,6 +236,19 @@ public partial class App : Application
     {
         var status = new MemoryStatus { Length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<MemoryStatus>() };
         return GlobalMemoryStatusEx(ref status) ? (int)status.MemoryLoad : 0;
+    }
+
+    /// <summary>Runs work on the UI thread from any other thread.</summary>
+    public void RunOnUi(Action work) => _queue?.TryEnqueue(() => work());
+
+    /// <summary>Restarts BrowsePocket so it runs the engine Windows just updated; open tabs come back as they were.</summary>
+    public bool RestartForEngineUpdate()
+    {
+        SaveSession();
+        var reason = AppInstance.Restart("");
+        // Restart only returns when it did not happen.
+        Engine.Log($"Restart failed: {reason}");
+        return false;
     }
 
     public bool HasOtherPrivateWindow(BrowserWindow except) => _windows.Any(w => w != except && w.IsPrivate);
