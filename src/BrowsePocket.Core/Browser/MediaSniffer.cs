@@ -55,6 +55,17 @@ public static class MediaSniffer
 
     private static readonly string[] SegmentMarks = ["videoplayback", "/seg-", "/segment", "fragment", "chunk"];
 
+    /// <summary>A quick test on the content type and address alone, so most responses never need their other headers read.</summary>
+    public static bool MightBeMedia(string url, string? contentType)
+    {
+        var type = contentType ?? "";
+        if (type.StartsWith("video/", StringComparison.OrdinalIgnoreCase) || type.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)) return true;
+        if (type.Contains("mpegurl", StringComparison.OrdinalIgnoreCase) || type.Contains("dash+xml", StringComparison.OrdinalIgnoreCase)) return true;
+        // A playlist some servers label with no type or a generic one.
+        var path = url.Split('?', '#')[0];
+        return type.Length == 0 && (path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <param name="contentRange">The Content-Range header of a 206 reply, such as "bytes 0-1023/52428800".</param>
     public static MediaFind? Classify(string url, int status, string? contentType, long? contentLength, string? contentRange)
     {

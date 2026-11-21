@@ -101,4 +101,17 @@ public class MediaSnifferTests
         Assert.Equal(a.Key, b.Key);
         Assert.NotEqual(a.Key, c.Key);
     }
+
+    [Theory]
+    [InlineData("https://x.com/a.mp4", "video/mp4", true)]
+    [InlineData("https://x.com/a", "AUDIO/mpeg", true)]
+    [InlineData("https://x.com/a", "application/vnd.apple.mpegurl", true)]
+    [InlineData("https://x.com/index.m3u8?t=1", "", true)]
+    [InlineData("https://x.com/index.m3u8", "text/html", false)]
+    [InlineData("https://x.com/page", "text/html", false)]
+    [InlineData("https://x.com/a.png", "image/png", false)]
+    public void The_quick_prefilter_passes_only_possible_media(string url, string type, bool expected)
+    {
+        Assert.Equal(expected, MediaSniffer.MightBeMedia(url, type));
+    }
 }

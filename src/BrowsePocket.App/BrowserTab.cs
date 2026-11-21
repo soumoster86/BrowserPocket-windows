@@ -266,6 +266,8 @@ public sealed class BrowserTab
         core.Settings.AreHostObjectsAllowed = false;
         // Zoom is BrowsePocket's own (per site, remembered): the keys and Ctrl+wheel are forwarded by the input script.
         core.Settings.IsZoomControlEnabled = false;
+        // A touchpad pinch arrives as Ctrl+wheel; BrowsePocket's own zoom handles it, not the engine's.
+        core.Settings.IsPinchZoomEnabled = false;
 #if !DEBUG
         core.Settings.AreDevToolsEnabled = false;
 #endif
@@ -494,8 +496,12 @@ public sealed class BrowserTab
         {
             var response = e.Response;
             string? Header(string name) => response.Headers.Contains(name) ? response.Headers.GetHeader(name) : null;
+            // Runs for every response a page loads, on the UI thread: one cheap header read rules out nearly all of them.
+            var type = Header("Content-Type") ?? "";
+            var uri = e.Request.Uri;
+            if (!MediaSniffer.MightBeMedia(uri, type)) return;
             long? length = long.TryParse(Header("Content-Length"), out var l) ? l : null;
-            var find = MediaSniffer.Classify(e.Request.Uri, response.StatusCode, Header("Content-Type"), length, Header("Content-Range"));
+            var find = MediaSniffer.Classify(uri, response.StatusCode, type, length, Header("Content-Range"));
             if (find == null) return;
             _media.RemoveAll(m => m.Key == find.Key);
             _media.Add(find);
@@ -526,7 +532,7 @@ public sealed class BrowserTab
             return "(()=>{if(!window.chrome||!chrome.webview)return;" +
                    $"const post=chrome.webview.postMessage.bind(chrome.webview),n={JsonSerializer.Serialize(KeyNonce)},k=new Set({JsonSerializer.Serialize(keys)}),top=window===window.top;" +
                    "let last=0;const act=()=>{const t=Date.now();if(t-last>500){last=t;post(n+':act');}};" +
-                   "window.addEventListener('wheel',e=>{if(!top||!e.isTrusted||!e.ctrlKey)return;e.preventDefault();post(n+':zoom:'+(e.deltaY<0?'in':'out'));},{passive:false,capture:true});" +
+                   "window.addEventListener('wheel',e=>{if(!top||!e.isTrusted||!e.ctrlKey)return;post(n+':zoom:'+(e.deltaY<0?'in':'out'));},{passive:true,capture:true});" +
                    "window.addEventListener('pointerdown',e=>{if(e.isTrusted)act();},true);" +
                    "window.addEventListener('keydown',e=>{if(!e.isTrusted)return;" +
                    "const c=(e.ctrlKey?'C':'')+(e.shiftKey?'S':'')+(e.altKey?'A':'')+'+'+e.code;" +
