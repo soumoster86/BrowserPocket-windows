@@ -25,9 +25,17 @@ public sealed class SuggestionRow(Suggestion suggestion)
 }
 
 /// <summary>A most-visited tile on the new-tab page.</summary>
-public sealed class TileRow(string title, string url, long pinnedId = 0)
+public sealed class TileRow(string title, string url, long pinnedId = 0, bool dark = true)
 {
     public string Title { get; } = title;
+    /// <summary>A short readable name for the tile ("Google Drive", not "Home - Google Drive").</summary>
+    public string Name { get; } = BrowsePocket.Ui.SiteLooks.FriendlyName(title, Urls.Host(url));
+    public string Initial => BrowsePocket.Ui.SiteLooks.Initial(Name);
+    private readonly (BrowsePocket.Ui.Rgb Back, BrowsePocket.Ui.Rgb Fore) _avatar = BrowsePocket.Ui.SiteLooks.Avatar(Urls.Host(url), dark);
+    public Microsoft.UI.Xaml.Media.SolidColorBrush AvatarBack => Brush(_avatar.Back);
+    public Microsoft.UI.Xaml.Media.SolidColorBrush AvatarFore => Brush(_avatar.Fore);
+    private static Microsoft.UI.Xaml.Media.SolidColorBrush Brush(BrowsePocket.Ui.Rgb c) =>
+        new(Windows.UI.Color.FromArgb(255, c.R, c.G, c.B));
     public string Url { get; } = url;
     /// <summary>The pinned_sites row when the user pinned it; 0 for a most-visited tile.</summary>
     public long PinnedId { get; } = pinnedId;
@@ -487,21 +495,24 @@ public sealed partial class BrowserWindow : Window
     private void LoadTopSites()
     {
         RefreshFeedsView();
+        UpdateGreeting();
+        NewTabPage.ChangeView(null, 0, null, true);
         if (IsPrivate)
         {
-            TopSites.Visibility = Visibility.Collapsed;
+            TopSitesSection.Visibility = Visibility.Collapsed;
             return;
         }
         // Pinned sites first, then most-visited ones fill the rest of the eight places (FR-08).
         var pinned = Engine.Data.Pinned.List();
         var pinnedHosts = pinned.Select(p => Urls.Host(p.Url)).ToHashSet();
-        var rows = pinned.Select(p => new TileRow(string.IsNullOrWhiteSpace(p.Title) ? Urls.DisplayHost(p.Url) : p.Title, p.Url, p.Id)).ToList();
+        var dark = IsDark;
+        var rows = pinned.Select(p => new TileRow(string.IsNullOrWhiteSpace(p.Title) ? Urls.DisplayHost(p.Url) : p.Title, p.Url, p.Id, dark)).ToList();
         rows.AddRange(Engine.Data.History.MostVisited(8)
             .Where(h => !pinnedHosts.Contains(Urls.Host(h.Url)))
-            .Select(h => new TileRow(string.IsNullOrWhiteSpace(h.Title) ? Urls.DisplayHost(h.Url) : h.Title, h.Url))
+            .Select(h => new TileRow(string.IsNullOrWhiteSpace(h.Title) ? Urls.DisplayHost(h.Url) : h.Title, h.Url, 0, dark))
             .Take(Math.Max(0, 8 - rows.Count)));
         TopSites.ItemsSource = rows;
-        TopSites.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TopSitesSection.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         LoadContinueCard();
     }
 

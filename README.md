@@ -118,6 +118,10 @@ Built and checked in the running app:
   there (they travel to the page in shared memory, so a site's security policy can't block them; up to 256 MB);
   otherwise each file of a type a browser displays (web page, image, PDF, text, audio, video) opens in its own tab.
   Programs and scripts are never opened. WebView2 inside WinUI doesn't pass file drops to pages by itself.
+- New-tab page layout: the date, name and a greeting; a large search box; the weather in a card tinted with the accent;
+  "Top sites" as even tiles with a letter avatar in a colour taken from the address and a short name ("Google Drive",
+  not "Home - Google Drive"), with nothing fetched for them; and headlines as a grid of cards (two columns when wide)
+  with the first story featured. It follows the window's width, including one side of a split view.
 - New-tab page weather and headlines (Settings › New tab page; both off until chosen): a forecast for a city you
   search for (Open-Meteo, no key; only the place's coordinates are sent, never your location), and text headlines from
   the RSS/Atom feeds you tick (10 presets, or add your own https address). Requests go from this PC with no cookies

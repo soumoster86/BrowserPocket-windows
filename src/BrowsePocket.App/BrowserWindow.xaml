@@ -210,20 +210,30 @@
             </Grid.ColumnDefinitions>
             <!-- New-tab page (FR-08), shown while the selected tab has no address. -->
             <ScrollViewer x:Name="NewTabPage" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" SizeChanged="OnNewTabPageSizeChanged">
-                <StackPanel x:Name="NewTabColumn" Width="640" Margin="24,64,24,24" Spacing="20" HorizontalAlignment="Center">
-                    <Border HorizontalAlignment="Center" Padding="14,6" CornerRadius="16" Background="{ThemeResource PocketContainer}">
-                        <TextBlock x:Name="Greeting" Text="Good day" Foreground="{ThemeResource PocketOnContainer}" FontWeight="SemiBold" />
-                    </Border>
-                    <TextBlock Text="BrowsePocket" HorizontalAlignment="Center" FontSize="40" FontWeight="SemiBold" />
-                    <TextBox x:Name="HomeSearch" PlaceholderText="Search the web privately" CornerRadius="24" Padding="20,12"
-                             FontSize="16" KeyDown="OnHomeSearchKeyDown" AutomationProperties.Name="Search the web" />
-                    <TextBlock x:Name="HomeNote" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"
-                               Foreground="{ThemeResource PocketMuted}"
-                               Text="Ads and trackers are blocked. Your history and bookmarks stay on this PC." />
+                <StackPanel x:Name="NewTabColumn" Width="640" Margin="24,44,24,48" Spacing="28" HorizontalAlignment="Center">
+                    <!-- Header: the date, the name, a greeting. -->
+                    <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <TextBlock x:Name="HomeDate" HorizontalAlignment="Center" FontSize="14" Foreground="{ThemeResource PocketMuted}" />
+                        <TextBlock Text="BrowsePocket" HorizontalAlignment="Center" FontSize="44" FontWeight="SemiBold" />
+                        <TextBlock x:Name="Greeting" Text="Good day" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold" Foreground="{ThemeResource PocketPrimary}" />
+                    </StackPanel>
+
+                    <!-- Search -->
+                    <StackPanel Spacing="10">
+                        <Grid>
+                            <TextBox x:Name="HomeSearch" PlaceholderText="Search the web privately" CornerRadius="30" Padding="56,16,24,16"
+                                     FontSize="17" MinHeight="60" KeyDown="OnHomeSearchKeyDown" AutomationProperties.Name="Search the web" />
+                            <FontIcon Glyph="&#xE721;" FontSize="18" Foreground="{ThemeResource PocketPrimary}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                      Margin="24,0,0,0" IsHitTestVisible="False" />
+                        </Grid>
+                        <TextBlock x:Name="HomeNote" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center" FontSize="13"
+                                   Foreground="{ThemeResource PocketMuted}"
+                                   Text="Ads and trackers are blocked. Your history and bookmarks stay on this PC." />
+                    </StackPanel>
+
                     <!-- Weather (opt-in): now, and the next four days. Open-Meteo asks to be credited. -->
-                    <Border x:Name="WeatherCard" Visibility="Collapsed" Padding="18,14" CornerRadius="20" Background="{ThemeResource PocketSurface}"
-                            BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
-                        <Grid ColumnSpacing="16" RowSpacing="6">
+                    <Border x:Name="WeatherCard" Visibility="Collapsed" Padding="22,18" CornerRadius="24" Background="{ThemeResource PocketContainer}">
+                        <Grid ColumnSpacing="16" RowSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -232,55 +242,75 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <TextBlock x:Name="WeatherSymbol" FontSize="44" FontFamily="Segoe UI Emoji" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" Spacing="14">
+                                <TextBlock x:Name="WeatherSymbol" FontSize="52" FontFamily="Segoe UI Emoji" VerticalAlignment="Center" />
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock x:Name="WeatherTemp" FontSize="30" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="WeatherText" Foreground="{ThemeResource PocketMuted}" />
-                                    <TextBlock x:Name="WeatherPlaceText" FontSize="12" Foreground="{ThemeResource PocketPrimary}" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="WeatherTemp" FontSize="34" FontWeight="SemiBold" Foreground="{ThemeResource PocketOnContainer}" />
+                                    <TextBlock x:Name="WeatherText" Foreground="{ThemeResource PocketOnContainer}" Opacity="0.85" />
+                                    <TextBlock x:Name="WeatherPlaceText" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource PocketOnContainer}" Opacity="0.85" />
                                 </StackPanel>
                             </StackPanel>
-                            <StackPanel x:Name="WeatherDays" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" FontSize="11" Opacity="0.7" TextWrapping="Wrap">
+                            <StackPanel x:Name="WeatherDays" Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" FontSize="11" Opacity="0.75" TextWrapping="Wrap" Foreground="{ThemeResource PocketOnContainer}">
                                 <Run x:Name="WeatherNoteRun" /><Run Text="  Weather by Open-Meteo.com" />
                             </TextBlock>
                         </Grid>
                     </Border>
-                    <GridView x:Name="TopSites" HorizontalAlignment="Center" SelectionMode="None" IsItemClickEnabled="True"
-                              ItemClick="OnTopSiteClick" RightTapped="OnTopSitesRightTapped" AutomationProperties.Name="Pinned and most visited sites">
-                        <GridView.ItemTemplate>
-                            <DataTemplate x:DataType="local:TileRow">
-                                <Border Width="140" Height="76" Padding="12,10" CornerRadius="16" Background="{ThemeResource PocketSurface}"
-                                        BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
-                                    <StackPanel Spacing="2">
-                                        <Grid>
-                                            <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,18,0" />
-                                            <FontIcon Glyph="{x:Bind PinMark}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Top" Foreground="{ThemeResource PocketPrimary}" />
+
+                    <!-- Top sites: a letter avatar in a colour taken from the address (nothing is fetched for them). -->
+                    <StackPanel x:Name="TopSitesSection" Spacing="10">
+                        <TextBlock Text="Top sites" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource PocketPrimary}" />
+                        <GridView x:Name="TopSites" HorizontalAlignment="Center" SelectionMode="None" IsItemClickEnabled="True"
+                                  ItemClick="OnTopSiteClick" RightTapped="OnTopSitesRightTapped" AutomationProperties.Name="Pinned and most visited sites">
+                            <GridView.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <ItemsWrapGrid Orientation="Horizontal" HorizontalAlignment="Center" ItemHeight="90" />
+                                </ItemsPanelTemplate>
+                            </GridView.ItemsPanel>
+                            <GridView.ItemTemplate>
+                                <DataTemplate x:DataType="local:TileRow">
+                                    <Grid Width="196" Height="80" Padding="12,8" CornerRadius="18" ColumnSpacing="10" Background="{ThemeResource PocketSurface}"
+                                          BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Width="40" Height="40" VerticalAlignment="Center">
+                                            <Ellipse Fill="{x:Bind AvatarBack}" />
+                                            <TextBlock Text="{x:Bind Initial}" Foreground="{x:Bind AvatarFore}" FontWeight="SemiBold" FontSize="18"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         </Grid>
-                                        <TextBlock Text="{x:Bind Host}" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </GridView.ItemTemplate>
-                    </GridView>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                            <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
+                                            <TextBlock Text="{x:Bind Host}" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <FontIcon Grid.Column="1" Glyph="{x:Bind PinMark}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                  Foreground="{ThemeResource PocketPrimary}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </GridView.ItemTemplate>
+                        </GridView>
+                    </StackPanel>
+
                     <!-- "Continue": tabs closed in this window. -->
-                    <Border x:Name="ContinueCard" Visibility="Collapsed" Padding="16,12" CornerRadius="20" Background="{ThemeResource PocketSurface}"
+                    <Border x:Name="ContinueCard" Visibility="Collapsed" Padding="18,14" CornerRadius="22" Background="{ThemeResource PocketSurface}"
                             BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
                         <StackPanel Spacing="2">
-                            <TextBlock Text="Continue where you left off" FontWeight="SemiBold" Foreground="{ThemeResource PocketPrimary}" />
+                            <TextBlock Text="Continue where you left off" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource PocketPrimary}" />
                             <StackPanel x:Name="ContinueList" />
                         </StackPanel>
                     </Border>
-                    <!-- Headlines (opt-in): text only, from the feeds picked in Settings. -->
-                    <StackPanel x:Name="NewsSection" Visibility="Collapsed" Spacing="8">
+
+                    <!-- Headlines (opt-in): text only, from the feeds picked in Settings; the first one is featured. -->
+                    <StackPanel x:Name="NewsSection" Visibility="Collapsed" Spacing="10">
                         <Grid>
-                            <TextBlock Text="News" FontWeight="SemiBold" Foreground="{ThemeResource PocketPrimary}" VerticalAlignment="Center" />
+                            <TextBlock Text="News" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource PocketPrimary}" VerticalAlignment="Center" />
                             <Button x:Name="NewsRefresh" Style="{StaticResource NavButton}" HorizontalAlignment="Right" Click="OnRefreshFeeds"
                                     ToolTipService.ToolTip="Refresh headlines" AutomationProperties.Name="Refresh headlines">
                                 <FontIcon Glyph="&#xE72C;" FontSize="14" />
                             </Button>
                         </Grid>
-                        <StackPanel x:Name="NewsList" Spacing="6" />
+                        <Grid x:Name="NewsList" ColumnSpacing="12" RowSpacing="12" />
                         <TextBlock x:Name="NewsNote" Visibility="Collapsed" Foreground="{ThemeResource PocketMuted}" TextWrapping="Wrap" FontSize="12" />
                     </StackPanel>
                 </StackPanel>

@@ -12,6 +12,20 @@ public sealed partial class BrowserWindow
 {
     private bool _feedsSubscribed;
 
+    /// <summary>The date and a greeting for the time of day, refreshed each time the page shows.</summary>
+    private void UpdateGreeting()
+    {
+        var now = DateTime.Now;
+        HomeDate.Text = now.ToString("dddd, d MMMM", System.Globalization.CultureInfo.CurrentCulture);
+        Greeting.Text = now.Hour switch
+        {
+            < 5 => "Good night",
+            < 12 => "Good morning",
+            < 18 => "Good afternoon",
+            _ => "Good evening",
+        };
+    }
+
     /// <summary>Shows or hides the cards for the settings, draws what is known, and asks for anything out of date.</summary>
     private void RefreshFeedsView()
     {
@@ -70,38 +84,78 @@ public sealed partial class BrowserWindow
         }
     }
 
+    private int _newsColumns;
+
+    private static int NewsColumnsFor(double width) => width >= 640 ? 2 : 1;
+
+    /// <summary>Headline cards in a grid: one or two columns by width, the first story featured across the top.</summary>
     private void RenderNews(NewTabFeeds feeds)
     {
+        var columns = _newsColumns = NewsColumnsFor(NewTabColumn.Width);
         NewsList.Children.Clear();
+        NewsList.ColumnDefinitions.Clear();
+        NewsList.RowDefinitions.Clear();
+        for (var c = 0; c < columns; c++) NewsList.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var now = DateTimeOffset.UtcNow;
+        var index = 0;
         foreach (var item in feeds.News)
         {
-            var title = new TextBlock { Text = item.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
+            var featured = index == 0;
+            var title = new TextBlock
+            {
+                Text = item.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = featured ? 4 : 3,
+                TextTrimming = TextTrimming.CharacterEllipsis, FontSize = featured ? 22 : 15,
+            };
             var ago = NewsMerge.Ago(item.Published, now);
-            var meta = new TextBlock { Text = ago.Length > 0 ? $"{item.Source} · {ago}" : item.Source, FontSize = 12, Foreground = ThemeBrush("PocketMuted"), TextTrimming = TextTrimming.CharacterEllipsis };
-            var content = new StackPanel { Spacing = 2 };
+            var source = new TextBlock { Text = item.Source.ToUpperInvariant(), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 60, Foreground = ThemeBrush("PocketPrimary"), TextTrimming = TextTrimming.CharacterEllipsis };
+            var meta = new TextBlock { Text = ago, FontSize = 12, Foreground = ThemeBrush("PocketMuted") };
+            var content = new StackPanel { Spacing = featured ? 8 : 6, VerticalAlignment = VerticalAlignment.Top };
+            content.Children.Add(source);
             content.Children.Add(title);
-            content.Children.Add(meta);
+            if (ago.Length > 0) content.Children.Add(meta);
             var button = new Button
             {
-                Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                Padding = new Thickness(14, 10, 14, 10), CornerRadius = new CornerRadius(16), Background = ThemeBrush("PocketSurface"),
-                BorderBrush = ThemeBrush("PocketOutline"), BorderThickness = new Thickness(1), Tag = item.Url,
+                Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Top,
+                Padding = featured ? new Thickness(22, 18, 22, 18) : new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(featured ? 24 : 20),
+                Background = featured ? ThemeBrush("PocketContainer") : ThemeBrush("PocketSurface"),
+                BorderBrush = ThemeBrush("PocketOutline"), BorderThickness = new Thickness(featured ? 0 : 1), Tag = item.Url,
             };
+            if (featured) content.Children.OfType<TextBlock>().ToList().ForEach(t => { if (t != source) t.Foreground = ThemeBrush("PocketOnContainer"); });
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{item.Title}, {item.Source}");
             ToolTipService.SetToolTip(button, Urls.Short(item.Url));
             var url = item.Url;
             button.Click += (_, _) => OpenUrl(url, newTab: IsCtrlDown());
+
+            int row, column, span;
+            if (featured)
+            {
+                (row, column, span) = (0, 0, columns);
+            }
+            else
+            {
+                var slot = index - 1;
+                (row, column, span) = (1 + slot / columns, slot % columns, 1);
+            }
+            while (NewsList.RowDefinitions.Count <= row) NewsList.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(button, row);
+            Grid.SetColumn(button, column);
+            Grid.SetColumnSpan(button, span);
             NewsList.Children.Add(button);
+            index++;
         }
         NewsNote.Text = feeds.NewsProblem ?? (feeds.News.Count == 0 && feeds.Loading ? "Loading headlines…" : "");
         NewsNote.Visibility = NewsNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         NewsRefresh.IsEnabled = !feeds.Loading;
     }
 
-    /// <summary>The new-tab column is up to 760 wide and shrinks with the page (a half-width side of a split view is narrower).</summary>
-    private void OnNewTabPageSizeChanged(object sender, SizeChangedEventArgs e) =>
-        NewTabColumn.Width = Math.Max(240, Math.Min(760, e.NewSize.Width - 48));
+    /// <summary>The new-tab column is up to 840 wide and shrinks with the page (a half-width side of a split view is narrower).</summary>
+    private void OnNewTabPageSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        NewTabColumn.Width = Math.Max(240, Math.Min(840, e.NewSize.Width - 48));
+        // The headlines are one column when narrow and two when wide: lay them out again if that changed.
+        if (NewsSection.Visibility == Visibility.Visible && NewsColumnsFor(NewTabColumn.Width) != _newsColumns) RenderNews(Engine.Feeds);
+    }
 
     private void OnRefreshFeeds(object sender, RoutedEventArgs e) => _ = Engine.Feeds.RefreshAsync(force: true);
 }
