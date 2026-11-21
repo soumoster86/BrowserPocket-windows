@@ -1019,9 +1019,22 @@ public sealed class BrowserTab
             // Read through WebView2 rather than fetched again, so private tabs make no extra request.
             using var stream = await core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
             if (stream == null || stream.Size == 0) return;
+            var bytes = new byte[stream.Size];
+            using (var reader = new Windows.Storage.Streams.DataReader(stream.GetInputStreamAt(0)))
+            {
+                await reader.LoadAsync((uint)stream.Size);
+                reader.ReadBytes(bytes);
+            }
+            stream.Seek(0);
             var image = new BitmapImage();
             await image.SetSourceAsync(stream);
             Item.IconSource = new ImageIconSource { ImageSource = image };
+            // Kept for the new-tab page's top sites, from normal windows only: what the engine already has, never fetched.
+            if (!IsPrivate && Urls.IsWeb(core.Source) && stream.Size <= BrowsePocket.Ui.SiteIcons.MaxBytes)
+            {
+                var host = Urls.Host(core.Source);
+                _ = Engine.Background(() => Engine.Icons.Save(host, bytes));
+            }
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or ArgumentException)
         {

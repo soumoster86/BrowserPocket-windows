@@ -48,6 +48,22 @@ public static class Engine
 
     public static DownloadCenter Downloads { get; } = new();
 
+    /// <summary>Icons of sites visited in normal windows, for the new-tab page's top sites; cleared with history.</summary>
+    public static BrowsePocket.Ui.SiteIcons Icons { get; } = new(Path.Combine(DataDirectory, "icons"));
+
+    /// <summary>Forgets the saved site icons (they show where you've been, like history).</summary>
+    public static void ClearIcons()
+    {
+        try
+        {
+            Icons.Clear();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log($"Site icons not cleared: {e.Message}");
+        }
+    }
+
     /// <summary>Blocked ads and trackers, counted for the new-tab privacy dashboard (never from private windows).</summary>
     public static BrowsePocket.Blocking.PrivacyStats Stats { get; } = new(Path.Combine(DataDirectory, "privacy-stats.json"));
 

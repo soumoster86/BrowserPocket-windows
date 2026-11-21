@@ -43,6 +43,13 @@ public sealed class TileRow(string title, string url, long pinnedId = 0, bool da
     public string Host => Urls.DisplayHost(Url);
     /// <summary>A pin mark on pinned tiles, so they read differently from most-visited ones.</summary>
     public string PinMark => IsPinned ? "" : "";
+
+    /// <summary>The site's icon saved on this PC when it was visited, or null (the letter avatar shows instead).</summary>
+    public Microsoft.UI.Xaml.Media.ImageSource? Icon { get; } =
+        Engine.Icons.PathFor(Urls.Host(url)) is { } path ? new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(path)) { DecodePixelWidth = 48 } : null;
+
+    public Microsoft.UI.Xaml.Visibility IconVisibility => Icon != null ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+    public Microsoft.UI.Xaml.Visibility LetterVisibility => Icon == null ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 }
 
 /// <summary>

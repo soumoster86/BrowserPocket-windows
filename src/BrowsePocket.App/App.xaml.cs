@@ -195,7 +195,11 @@ public partial class App : Application
 
     private static void OnLastWindowClosed()
     {
-        if (Engine.Settings.ClearHistoryOnExit) Engine.Stats.Clear(null);
+        if (Engine.Settings.ClearHistoryOnExit)
+        {
+            Engine.Stats.Clear(null);
+            Engine.ClearIcons();
+        }
         SaveStats();
         if (!Engine.Settings.ClearHistoryOnExit) return;
         try

@@ -108,6 +108,10 @@ Built and checked in the running app:
   Privacy settings. Beside the weather when both are on and the page is wide enough, else one above the other. Counts
   are kept on this PC only (`PrivacyStats`, privacy-stats.json, 90 days plus an all-time total), name sites like
   history does and so are cleared with history; private windows never count. Counting can be turned off or reset.
+- Top sites come first on the new-tab page, under the search box, and show each site's own icon. The icon is the one
+  the web engine already loaded when you visited the site in a normal window, kept on this PC (icons folder,
+  `SiteIcons`); nothing is fetched for it, so no icon service learns your sites. A site not visited since keeps its
+  letter avatar. Icons are cleared with history.
 - Home button beside Reload (on by default, Alt+Home): the new-tab page in the same tab (Back returns to the page), or
   a web page of your choice. Address bar at the top or the bottom of the window (Settings › Appearance).
 - Settings: a search box that keeps only the cards with matching words (labels, switches, choices, buttons), and every

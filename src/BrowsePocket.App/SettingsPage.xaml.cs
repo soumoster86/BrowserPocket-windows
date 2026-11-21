@@ -1108,6 +1108,8 @@ public sealed partial class SettingsPage : UserControl
         if (history.IsChecked == true)
         {
             Engine.Data.History.Clear(span);
+            // Saved site icons show where you've been too (they come back as you visit sites again).
+            Engine.ClearIcons();
             // The dashboard's counts name sites like history does, so they go with it (whole days: they're kept per day).
             Engine.Stats.Clear(span == null ? null : DateOnly.FromDateTime(DateTime.Now - span.Value));
             App.SaveStats();
