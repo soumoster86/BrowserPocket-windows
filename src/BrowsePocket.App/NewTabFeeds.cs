@@ -28,7 +28,7 @@ public sealed class NewTabFeeds
             AutomaticDecompression = System.Net.DecompressionMethods.All, ConnectTimeout = TimeSpan.FromSeconds(10),
         };
         var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("BrowsePocket/0.6");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("BrowsePocket/0.7");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, application/json;q=0.9, */*;q=0.5");
         return http;
     }
