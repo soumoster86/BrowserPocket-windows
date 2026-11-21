@@ -284,9 +284,6 @@ public sealed class BrowserTab
                 "Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:()=>true,configurable:true});");
         }
 
-        // PlayReady is offered by the engine but can't start inside an app; streaming sites then fail instead of using Widevine.
-        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(BrowsePocket.Browser.MediaDrm.PageScript);
-
         // Browser shortcuts while the page has focus (see BrowserWindow.RunPageShortcut), and
         // real clicks and key presses, which decide whether a pop-up may open.
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(InputScript);

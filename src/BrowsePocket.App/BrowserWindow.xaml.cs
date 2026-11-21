@@ -614,6 +614,8 @@ public sealed partial class BrowserWindow : Window
             // The warning leads to safety first: the real site is the main button, going back the second.
             ErrorBack.Visibility = tab.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
         }
+        EdgeMenuItem.IsEnabled = web && Urls.IsWeb(tab.Url);
+        UpdateStreamingBar(web && imitation == null && !IsPrivate ? ProtectedVideo.SiteName(tab.Url) : null);
         var aiHere = web && AiAvailable;
         AiSummariseItem.Visibility = aiHere ? Visibility.Visible : Visibility.Collapsed;
         AiAskItem.Visibility = aiHere ? Visibility.Visible : Visibility.Collapsed;
@@ -646,6 +648,39 @@ public sealed partial class BrowserWindow : Window
             menu.Items.Add(item);
         }
         menu.ShowAt(MediaButton);
+    }
+
+    // ---- Streaming sites: protected video plays in Edge, not here (ProtectedVideo) --------------------
+
+    /// <summary>Services whose suggestion was closed in this window; it stays away for them until the window closes.</summary>
+    private readonly HashSet<string> _streamingDismissed = [];
+
+    private void UpdateStreamingBar(string? service)
+    {
+        var show = service != null && !_streamingDismissed.Contains(service);
+        if (show)
+        {
+            StreamingBar.Tag = service;
+            StreamingBar.Title = $"{service} videos may not play here";
+            StreamingBar.Message = $"{service} only plays its protected videos in browsers it has approved, which BrowsePocket isn't. "
+                + "Microsoft Edge plays them; your sign-in there is separate.";
+        }
+        if (StreamingBar.IsOpen != show) StreamingBar.IsOpen = show;
+    }
+
+    private void OnStreamingBarClosed(InfoBar sender, InfoBarClosedEventArgs e)
+    {
+        if (e.Reason == InfoBarCloseReason.CloseButton && sender.Tag is string service) _streamingDismissed.Add(service);
+    }
+
+    private async void OnOpenInEdge(object sender, RoutedEventArgs e)
+    {
+        if (_current is not { Page: InternalPage.None } tab || ProtectedVideo.EdgeUri(tab.Url) is not { } link) return;
+        // Edge opens it in a normal window, so it lands in Edge's history: say so before a private page leaves.
+        if (IsPrivate && !await ConfirmAsync("Open in Microsoft Edge?",
+                "Edge opens this page in a normal window, so it's saved in Edge's history.", "Open", "Cancel"))
+            return;
+        if (!await Launcher.LaunchUriAsync(new Uri(link))) ShowNote("Microsoft Edge couldn't be opened.");
     }
 
     private void OnMediaDismiss(object sender, RoutedEventArgs e)

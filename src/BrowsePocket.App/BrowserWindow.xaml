@@ -160,6 +160,7 @@
                         <MenuFlyoutItem Text="Copy link" Click="OnCopyLink" />
                         <MenuFlyoutItem Text="Share…" Click="OnShare" />
                         <MenuFlyoutItem Text="Send to your phone (QR code)" Click="OnShowQr" />
+                        <MenuFlyoutItem x:Name="EdgeMenuItem" Text="Open in Microsoft Edge" Click="OnOpenInEdge" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem Text="Print…" KeyboardAcceleratorTextOverride="Ctrl+P" Click="OnPrint" />
                         <MenuFlyoutItem Text="Save page as PDF…" Click="OnSavePdf" />
@@ -180,6 +181,13 @@
                  Title="Security update ready">
             <InfoBar.ActionButton>
                 <Button x:Name="EngineRestart" Content="Restart BrowsePocket" Click="OnRestartForEngine" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+        <!-- Streaming sites whose protected video only plays in browsers they approve: offer Edge (ProtectedVideo). -->
+        <InfoBar x:Name="StreamingBar" IsOpen="False" Severity="Informational" IsClosable="True" CornerRadius="0"
+                 Closed="OnStreamingBarClosed">
+            <InfoBar.ActionButton>
+                <Button Content="Open in Microsoft Edge" Click="OnOpenInEdge" />
             </InfoBar.ActionButton>
         </InfoBar>
         <Grid x:Name="BarHost" Visibility="Collapsed" Padding="8,2" Background="{ThemeResource PocketSurface}"
