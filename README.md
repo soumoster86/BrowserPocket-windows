@@ -102,6 +102,11 @@ Built and checked in the running app:
   (now with the certificate wording instead of "you're offline"). A hidden background request to another server just
   fails, as in other browsers: Netflix calls privatecrosspartner.tls.prod.netflix.net, whose private certificate fails
   everywhere, and BrowsePocket used to replace the whole Netflix page with an error for it (`CertificatePolicy`).
+- Protected video (DRM): inside an app, the WebView2 engine tells pages PlayReady is available but can't start it
+  (`createMediaKeys` fails with "Failed to initialize CDM"); Widevine works. Netflix and Prime Video saw an Edge
+  browser offering PlayReady, picked it and failed ("session expired" D7111-1957-205064, E100/1044, or an endless
+  spinner), while Chrome and Edge itself played. A script in every page now hides PlayReady, so those sites use
+  Widevine as in Chrome (`MediaDrm`). Netflix on Widevine is usually limited to 720p, as in Chrome.
 - Look-alike address warning (Settings › Privacy, on by default): before a page loads, an address made to pass for
   one of about 50 well-known sites (paypa1.com, rnicrosoft.com, a Cyrillic "а" in paypal, paypal.com.sign-in.net,
   paypal.github.io) stops on a page offering the real site or "Continue anyway". Checked on the PC, nothing sent.
@@ -240,10 +245,9 @@ Not verified yet:
 - Weather and news were checked against saved real responses (BBC, The Hindu, Open-Meteo) served from a local test
   server: in the environment used for testing, the app process couldn't reach the internet itself (the same code ran
   fine in a plain .NET program), so live requests from the app haven't been seen. Check it on your PC.
-- Netflix: the certificate problem above was seen on the real site in a signed-in session; playback itself hasn't been
-  confirmed fixed. The earlier note stands: the blocking fix was checked with a local page, not on Netflix.
-- Netflix itself wasn't tried (no account to sign in with here). The fix was checked with a local page that calls a
-  blocked same-site endpoint, before and after; other causes (third-party cookie blocking, DRM) weren't ruled out.
+- Netflix and Prime Video: playback was confirmed on the real sites (signed in by the user) with the DRM fix, in the
+  Debug build on the installed app's data. The DRM probe (which key systems a page is offered, and whether they start)
+  was run with a local test page before and after the fix.
 - The look-alike list is short and fixed (it can miss a brand, and may flag a real site close to a brand's name).
 - Pop-ups opened by a real mouse click haven't been tried.
 - Tab drag-and-drop (tear-off and moving between windows) and the hover preview weren't confirmed
