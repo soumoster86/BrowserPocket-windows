@@ -329,7 +329,7 @@ public sealed class BrowserTab
                 Notify();
                 return;
             }
-            Error = e.IsSuccess || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled ? Error : Describe(e.WebErrorStatus);
+            Error = e.IsSuccess || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled ? Error : _certificateError ?? Describe(e.WebErrorStatus);
             if (e.IsSuccess) RecordVisit(core.Source, core.DocumentTitle);
             LogLoadStats(e.IsSuccess);
             Notify();
@@ -340,6 +340,9 @@ public sealed class BrowserTab
         core.PermissionRequested += OnPermissionRequested;
         core.ContextMenuRequested += OnContextMenuRequested;
         core.WebResourceResponseReceived += OnResponseReceived;
+#if DEBUG
+        CookieDiagnostics.Attach(core);
+#endif
         core.DownloadStarting += async (_, e) =>
         {
             // A link that turned out to be a download leaves the tab on the page it was on. WebView2
@@ -380,9 +383,18 @@ public sealed class BrowserTab
         };
         core.ServerCertificateErrorDetected += (_, e) =>
         {
-            // There is no "proceed anyway" (Android design doc 10.1).
+            // There is no "proceed anyway" (Android design doc 10.1): the request is always refused.
             e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
-            Error = $"The certificate for {Urls.DisplayHost(e.RequestUri)} isn't trusted ({e.ErrorStatus}). BrowsePocket won't open it.";
+            // Only the page itself becomes an error page. A background request to another server (Netflix's private
+            // partner endpoint) just fails, as in other browsers; showing an error for it replaced the whole page.
+            if (!CertificatePolicy.IsThePageItself(e.RequestUri, _pendingNavigation, core.Source))
+            {
+                Engine.Log($"Certificate refused for a background request to {Urls.DisplayHost(e.RequestUri)} ({e.ErrorStatus})");
+                return;
+            }
+            // Remembered, because refusing the request also fails the navigation, whose generic "offline" text must not replace this.
+            _certificateError = $"The certificate for {Urls.DisplayHost(e.RequestUri)} isn't trusted ({e.ErrorStatus}). BrowsePocket won't open it.";
+            Error = _certificateError;
             Notify();
         };
         core.ProcessFailed += (_, e) =>
@@ -753,6 +765,7 @@ public sealed class BrowserTab
         _pageHost = Urls.Host(uri);
         Crashed = false;
         Error = null;
+        _certificateError = null;
         Imitation = null;
         _lookalikeUrl = null;
         Readerable = false;
@@ -777,6 +790,8 @@ public sealed class BrowserTab
         _handlerTicks += ticks;
         if (ticks > _maxHandlerTicks) _maxHandlerTicks = ticks;
     }
+
+    private string? _certificateError;
 
     private int _requests;
     private long _handlerTicks;
@@ -809,7 +824,8 @@ public sealed class BrowserTab
         if (!BlockingOnHere || _pageHost.Length == 0) return;
         // Main-frame navigations are never blocked, so a user can always reach a site they typed.
         if (e.ResourceContext == CoreWebView2WebResourceContext.Document && uri == _pendingNavigation) return;
-        var type = TypeOf(e.ResourceContext, uri);
+        // A CORS preflight is judged as the XHR it belongs to (see BlockPolicy.EffectiveType).
+        var type = BlockPolicy.EffectiveType(request.Method, TypeOf(e.ResourceContext, uri));
         if (!Engine.Blocker.ShouldBlock(uri, _pageHost, type)) return;
         // A site's own data calls (Netflix's player log) aren't answered with a fake empty reply: its code would break on it.
         if (!BlockPolicy.ShouldAnswerWithEmptyReply(type, Urls.Host(uri), _pageHost)) return;

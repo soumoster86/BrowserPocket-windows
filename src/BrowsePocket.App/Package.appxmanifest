@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
   The MSIX identity and integration of BrowsePocket for Windows (design doc 6.1-6.2).
   Identity Name and Publisher are placeholders: Partner Center gives the real ones when the
@@ -12,7 +12,7 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap uap3 uap5 rescap">
 
-  <Identity Name="SouMoster.BrowsePocket" Publisher="CN=SouMoster" Version="0.7.1.0" />
+  <Identity Name="SouMoster.BrowsePocket" Publisher="CN=SouMoster" Version="0.7.3.0" />
 
   <Properties>
     <DisplayName>BrowsePocket</DisplayName>

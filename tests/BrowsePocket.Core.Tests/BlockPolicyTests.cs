@@ -42,4 +42,34 @@ public class BlockPolicyTests
     {
         Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(null, "www.example.com", "www.example.com"));
     }
+
+    [Theory]
+    [InlineData("OPTIONS")]
+    [InlineData("options")]
+    public void A_preflight_is_judged_as_the_xhr_it_belongs_to(string method)
+    {
+        Assert.Equal(ResourceType.Xhr, BlockPolicy.EffectiveType(method, ResourceType.Other));
+        Assert.Equal(ResourceType.Xhr, BlockPolicy.EffectiveType(method, null));
+    }
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("POST")]
+    public void Other_methods_keep_their_type(string method)
+    {
+        Assert.Equal(ResourceType.Script, BlockPolicy.EffectiveType(method, ResourceType.Script));
+        Assert.Null(BlockPolicy.EffectiveType(method, null));
+    }
+
+    [Fact]
+    public void The_preflight_of_the_sites_own_call_goes_through_with_the_call()
+    {
+        // logs.netflix.com is on netflix.com's site: both the OPTIONS preflight and the POST must reach it.
+        var preflight = BlockPolicy.EffectiveType("OPTIONS", ResourceType.Other);
+        var call = BlockPolicy.EffectiveType("POST", ResourceType.Xhr);
+        Assert.False(BlockPolicy.ShouldAnswerWithEmptyReply(preflight, "logs.netflix.com", "www.netflix.com"));
+        Assert.False(BlockPolicy.ShouldAnswerWithEmptyReply(call, "logs.netflix.com", "www.netflix.com"));
+        // A tracker on another site is still stopped, preflight and call alike.
+        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(preflight, "stats.tracker.net", "www.netflix.com"));
+    }
 }

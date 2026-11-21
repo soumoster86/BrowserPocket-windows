@@ -98,6 +98,10 @@ Built and checked in the running app:
   site's own XHR/fetch call, which broke Netflix playback ("sign-in problem", error D7121-1957-205064) because
   EasyPrivacy lists Netflix's own player-log endpoint. The site's own XHR/fetch calls are now let through
   (`BlockPolicy`); third-party calls, scripts, images and frames are still blocked.
+- Certificate errors: a bad certificate is always refused, but only the page being loaded earns the full-page error
+  (now with the certificate wording instead of "you're offline"). A hidden background request to another server just
+  fails, as in other browsers: Netflix calls privatecrosspartner.tls.prod.netflix.net, whose private certificate fails
+  everywhere, and BrowsePocket used to replace the whole Netflix page with an error for it (`CertificatePolicy`).
 - Look-alike address warning (Settings › Privacy, on by default): before a page loads, an address made to pass for
   one of about 50 well-known sites (paypa1.com, rnicrosoft.com, a Cyrillic "а" in paypal, paypal.com.sign-in.net,
   paypal.github.io) stops on a page offering the real site or "Continue anyway". Checked on the PC, nothing sent.
@@ -236,6 +240,8 @@ Not verified yet:
 - Weather and news were checked against saved real responses (BBC, The Hindu, Open-Meteo) served from a local test
   server: in the environment used for testing, the app process couldn't reach the internet itself (the same code ran
   fine in a plain .NET program), so live requests from the app haven't been seen. Check it on your PC.
+- Netflix: the certificate problem above was seen on the real site in a signed-in session; playback itself hasn't been
+  confirmed fixed. The earlier note stands: the blocking fix was checked with a local page, not on Netflix.
 - Netflix itself wasn't tried (no account to sign in with here). The fix was checked with a local page that calls a
   blocked same-site endpoint, before and after; other causes (third-party cookie blocking, DRM) weren't ruled out.
 - The look-alike list is short and fixed (it can miss a brand, and may flag a real site close to a brand's name).
