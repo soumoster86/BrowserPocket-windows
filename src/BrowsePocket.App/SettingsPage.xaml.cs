@@ -32,6 +32,7 @@ public sealed partial class SettingsPage : UserControl
             ThemeChoice.SelectedIndex = s.Theme switch { "LIGHT" => 1, "DARK" => 2, _ => 0 };
             FillAccents(s.AccentColor);
             FillAi();
+            FillNewTab();
             AppLockToggle.IsOn = s.AppLock && LockService.HasPin;
             LockOptions.Visibility = AppLockToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
             LockMethodChoice.SelectedIndex = s.LockMethod == "PIN" ? 1 : 0;
@@ -175,6 +176,121 @@ public sealed partial class SettingsPage : UserControl
     }
 
     // ---- Handlers ------------------------------------------------------------------------------
+
+    // ---- New tab page: weather and news ----------------------------------------------------------
+
+    private void FillNewTab()
+    {
+        var s = Engine.Settings;
+        WeatherToggle.IsOn = s.ShowWeather;
+        WeatherOptions.Visibility = s.ShowWeather ? Visibility.Visible : Visibility.Collapsed;
+        WeatherPlaceLabel.Text = s.WeatherPlace is { } place ? "Place: " + place.Label : "No place chosen yet. Search for a city below.";
+        UnitsChoice.SelectedIndex = s.WeatherFahrenheit ? 1 : 0;
+        NewsToggle.IsOn = s.ShowNews;
+        NewsOptions.Visibility = s.ShowNews ? Visibility.Visible : Visibility.Collapsed;
+        NewsSourceList.Children.Clear();
+        var chosen = BrowsePocket.Feeds.NewsSources.Effective(s.NewsFeeds);
+        var shown = BrowsePocket.Feeds.NewsSources.Presets.Select(p => p.Url).Concat(chosen.Where(u => !BrowsePocket.Feeds.NewsSources.Presets.Any(p => p.Url.Equals(u, StringComparison.OrdinalIgnoreCase)))).ToList();
+        foreach (var url in shown)
+        {
+            var box = new CheckBox { Content = BrowsePocket.Feeds.NewsSources.NameFor(url), IsChecked = chosen.Contains(url, StringComparer.OrdinalIgnoreCase), Tag = url, MinHeight = 32 };
+            ToolTipService.SetToolTip(box, url);
+            box.Click += OnNewsSourceClicked;
+            NewsSourceList.Children.Add(box);
+        }
+    }
+
+    private void OnNewsSourceClicked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var urls = NewsSourceList.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (string)c.Tag).ToArray();
+        if (urls.Length > BrowsePocket.Feeds.NewsSources.MaxFeeds)
+        {
+            ((CheckBox)sender).IsChecked = false;
+            SayFeed($"Pick up to {BrowsePocket.Feeds.NewsSources.MaxFeeds} sources.");
+            return;
+        }
+        SayFeed("");
+        Engine.UpdateSettings(s => s with { NewsFeeds = urls });
+    }
+
+    private void OnFeedAddressKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter) OnAddFeed(sender, e);
+    }
+
+    private void OnAddFeed(object sender, RoutedEventArgs e)
+    {
+        var url = FeedAddress.Text.Trim();
+        if (!BrowsePocket.Feeds.NewsSources.IsAcceptableUrl(url))
+        {
+            SayFeed("That needs to be a public https address, such as https://example.com/feed.xml.");
+            return;
+        }
+        var current = BrowsePocket.Feeds.NewsSources.Effective(Engine.Settings.NewsFeeds);
+        if (current.Contains(url, StringComparer.OrdinalIgnoreCase)) { SayFeed("That feed is already on the list."); return; }
+        if (current.Count >= BrowsePocket.Feeds.NewsSources.MaxFeeds) { SayFeed($"Pick up to {BrowsePocket.Feeds.NewsSources.MaxFeeds} sources."); return; }
+        FeedAddress.Text = "";
+        SayFeed("Added.");
+        Engine.UpdateSettings(s => s with { NewsFeeds = [.. current, url] });
+        FillNewTab();
+    }
+
+    private void SayFeed(string text)
+    {
+        FeedMessage.Text = text;
+        FeedMessage.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnUnitsChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || UnitsChoice.SelectedIndex < 0) return;
+        var fahrenheit = UnitsChoice.SelectedIndex == 1;
+        Engine.UpdateSettings(s => s with { WeatherFahrenheit = fahrenheit });
+    }
+
+    private void OnPlaceSearchKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter) OnPlaceSearch(sender, e);
+    }
+
+    private async void OnPlaceSearch(object sender, RoutedEventArgs e)
+    {
+        var query = PlaceSearch.Text.Trim();
+        if (query.Length < 2) return;
+        PlaceMessage.Text = "Searching…";
+        PlaceMessage.Visibility = Visibility.Visible;
+        PlaceResults.Visibility = Visibility.Collapsed;
+        try
+        {
+            var places = await Engine.Feeds.SearchPlacesAsync(query);
+            PlaceResults.ItemsSource = places.Select(p => new PlaceRow(p)).ToList();
+            PlaceResults.Visibility = places.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            PlaceMessage.Text = places.Count > 0 ? "Choose your place:" : "No place found with that name.";
+        }
+        catch (InvalidDataException ex)
+        {
+            PlaceMessage.Text = ex.Message;
+        }
+    }
+
+    private void OnPlaceClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not PlaceRow row) return;
+        var place = row.Place;
+        PlaceResults.Visibility = Visibility.Collapsed;
+        PlaceMessage.Visibility = Visibility.Collapsed;
+        PlaceSearch.Text = "";
+        Engine.UpdateSettings(s => s with { WeatherPlace = place });
+        FillNewTab();
+    }
+
+    /// <summary>A search result in the list: shows the place's full name.</summary>
+    private sealed class PlaceRow(BrowsePocket.Feeds.WeatherPlace place)
+    {
+        public BrowsePocket.Feeds.WeatherPlace Place { get; } = place;
+        public override string ToString() => place.Label;
+    }
 
     // ---- AI -----------------------------------------------------------------------------------------
 
@@ -353,6 +469,8 @@ public sealed partial class SettingsPage : UserControl
             "gpc" => s with { Gpc = on },
             "smartscreen" => s with { SafeBrowsing = on },
             "lookalike" => s with { LookalikeWarnings = on },
+            "weather" => s with { ShowWeather = on },
+            "news" => s with { ShowNews = on },
             "idmdownloads" => s with { SendDownloadsToIdm = on },
             "idmbar" => s with { IdmMediaBar = on },
             "clearonexit" => s with { ClearHistoryOnExit = on },

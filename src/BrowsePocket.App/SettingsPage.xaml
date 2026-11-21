@@ -95,6 +95,47 @@
                            Text="Your key from platform.openai.com is encrypted for your Windows account and sent only to OpenAI. Text goes only when you choose an AI action, and is billed to your OpenAI account. SouMoster never receives it." />
             </StackPanel>
 
+            <!-- New tab page: weather and headlines, both off until chosen. -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="New tab page" Style="{StaticResource CardTitle}" />
+                <ToggleSwitch x:Name="WeatherToggle" Header="Show the weather" Toggled="OnToggle" Tag="weather" />
+                <StackPanel x:Name="WeatherOptions" Spacing="8" Visibility="Collapsed">
+                    <TextBlock x:Name="WeatherPlaceLabel" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="PlaceSearch" PlaceholderText="Search for a city" KeyDown="OnPlaceSearchKeyDown" AutomationProperties.Name="Search for a city" />
+                        <Button Grid.Column="1" Content="Search" Click="OnPlaceSearch" />
+                    </Grid>
+                    <TextBlock x:Name="PlaceMessage" Style="{StaticResource Hint}" Visibility="Collapsed" />
+                    <ListView x:Name="PlaceResults" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnPlaceClick" MaxHeight="220" Visibility="Collapsed" />
+                    <RadioButtons x:Name="UnitsChoice" Header="Temperature" MaxColumns="2" SelectionChanged="OnUnitsChanged">
+                        <x:String>°C (Celsius)</x:String>
+                        <x:String>°F (Fahrenheit)</x:String>
+                    </RadioButtons>
+                </StackPanel>
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="The forecast comes from Open-Meteo.com, from this PC. Only the place you pick goes with the request: never your location, your address or what you browse." />
+                <ToggleSwitch x:Name="NewsToggle" Header="Show news headlines" Toggled="OnToggle" Tag="news" Margin="0,8,0,0" />
+                <StackPanel x:Name="NewsOptions" Spacing="6" Visibility="Collapsed">
+                    <TextBlock Text="Sources" />
+                    <StackPanel x:Name="NewsSourceList" Spacing="0" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="FeedAddress" PlaceholderText="Add a feed: https://example.com/feed.xml" KeyDown="OnFeedAddressKeyDown" AutomationProperties.Name="Feed address" />
+                        <Button Grid.Column="1" Content="Add" Click="OnAddFeed" />
+                    </Grid>
+                    <TextBlock x:Name="FeedMessage" Style="{StaticResource Hint}" Visibility="Collapsed" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="Headlines are read straight from the sites you pick, from this PC, at most every 30 minutes and only when you open a new tab. They see that a feed was requested, never what you browse. Only text is shown: no pictures are loaded." />
+            </StackPanel>
+
             <!-- Privacy and security -->
             <StackPanel Style="{StaticResource Card}">
                 <TextBlock Text="Privacy and security" Style="{StaticResource CardTitle}" />

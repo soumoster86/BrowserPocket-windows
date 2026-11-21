@@ -114,6 +114,14 @@ Built and checked in the running app:
   own file (`ai.json`, never in a backup); a notice says what is sent, once; page text is marked as untrusted data;
   redirects are never followed; nothing is offered in private windows. An answer appears in a side panel with
   "Written by AI. Check it before relying on it."
+- Files dragged from Explorer onto the window: a page with an upload box or file input receives them as if dropped
+  there (they travel to the page in shared memory, so a site's security policy can't block them; up to 256 MB);
+  otherwise each file of a type a browser displays (web page, image, PDF, text, audio, video) opens in its own tab.
+  Programs and scripts are never opened. WebView2 inside WinUI doesn't pass file drops to pages by itself.
+- New-tab page weather and headlines (Settings › New tab page; both off until chosen): a forecast for a city you
+  search for (Open-Meteo, no key; only the place's coordinates are sent, never your location), and text headlines from
+  the RSS/Atom feeds you tick (10 presets, or add your own https address). Requests go from this PC with no cookies
+  or referrer, at most every 30 minutes, and the last result is cached so the page draws at once. Never in private windows.
 - Reader view with Day, Sepia and Night, text size and serif, scripts off.
 - Settings: theme, search engine and custom engines, privacy switches, SmartScreen, clear on exit, site settings, downloads, reader, default browser, backup and restore, About.
 - Memory (NFR-06): hidden tabs are suspended after 5 minutes and discarded after 30, and all at
@@ -214,6 +222,11 @@ Not verified yet:
 - Split view: opening a link into it from the right-click menu, dragging the divider, and a tab with an error page
   on the inactive side weren't exercised; the divider has no resize cursor.
 - Accent colour: "Windows accent" following a change in Windows' own settings while the app runs wasn't tried.
+- File drops were tried with a synthetic Explorer-style drag (an upload zone, a file input, a page without a drop
+  zone); a real Explorer drag, folders, a file over 256 MB and dropping onto a split-view side weren't.
+- Weather and news were checked against saved real responses (BBC, The Hindu, Open-Meteo) served from a local test
+  server: in the environment used for testing, the app process couldn't reach the internet itself (the same code ran
+  fine in a plain .NET program), so live requests from the app haven't been seen. Check it on your PC.
 - The look-alike list is short and fixed (it can miss a brand, and may flag a real site close to a brand's name).
 - Pop-ups opened by a real mouse click haven't been tried.
 - Tab drag-and-drop (tear-off and moving between windows) and the hover preview weren't confirmed

@@ -154,6 +154,7 @@ public sealed partial class BrowserWindow : Window
     {
         ApplyLock();
         if (!IsPrivate) ApplyTheme();
+        if (_current?.IsBlank == true) RefreshFeedsView();
         foreach (var tab in _tabs)
         {
             if (tab.Core is { } core)
@@ -485,6 +486,7 @@ public sealed partial class BrowserWindow : Window
 
     private void LoadTopSites()
     {
+        RefreshFeedsView();
         if (IsPrivate)
         {
             TopSites.Visibility = Visibility.Collapsed;

@@ -201,7 +201,7 @@
         </Grid>
         </StackPanel>
 
-        <Grid x:Name="ContentHostGrid" Grid.Row="3" Background="{ThemeResource PocketBackground}">
+        <Grid x:Name="ContentHostGrid" Grid.Row="3" Background="{ThemeResource PocketBackground}" AllowDrop="True" DragOver="OnContentDragOver" DragEnter="OnContentDragOver" Drop="OnContentDrop">
             <!-- Split view: one column normally; with two panes, left | divider | right. -->
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="PaneCol0" Width="*" />
@@ -209,8 +209,8 @@
                 <ColumnDefinition x:Name="PaneCol2" Width="0" />
             </Grid.ColumnDefinitions>
             <!-- New-tab page (FR-08), shown while the selected tab has no address. -->
-            <ScrollViewer x:Name="NewTabPage" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
-                <StackPanel MaxWidth="640" Margin="24,64,24,24" Spacing="20" HorizontalAlignment="Stretch">
+            <ScrollViewer x:Name="NewTabPage" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" SizeChanged="OnNewTabPageSizeChanged">
+                <StackPanel x:Name="NewTabColumn" Width="640" Margin="24,64,24,24" Spacing="20" HorizontalAlignment="Center">
                     <Border HorizontalAlignment="Center" Padding="14,6" CornerRadius="16" Background="{ThemeResource PocketContainer}">
                         <TextBlock x:Name="Greeting" Text="Good day" Foreground="{ThemeResource PocketOnContainer}" FontWeight="SemiBold" />
                     </Border>
@@ -220,6 +220,32 @@
                     <TextBlock x:Name="HomeNote" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"
                                Foreground="{ThemeResource PocketMuted}"
                                Text="Ads and trackers are blocked. Your history and bookmarks stay on this PC." />
+                    <!-- Weather (opt-in): now, and the next four days. Open-Meteo asks to be credited. -->
+                    <Border x:Name="WeatherCard" Visibility="Collapsed" Padding="18,14" CornerRadius="20" Background="{ThemeResource PocketSurface}"
+                            BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
+                        <Grid ColumnSpacing="16" RowSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <TextBlock x:Name="WeatherSymbol" FontSize="44" FontFamily="Segoe UI Emoji" VerticalAlignment="Center" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="WeatherTemp" FontSize="30" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="WeatherText" Foreground="{ThemeResource PocketMuted}" />
+                                    <TextBlock x:Name="WeatherPlaceText" FontSize="12" Foreground="{ThemeResource PocketPrimary}" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="WeatherDays" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" FontSize="11" Opacity="0.7" TextWrapping="Wrap">
+                                <Run x:Name="WeatherNoteRun" /><Run Text="  Weather by Open-Meteo.com" />
+                            </TextBlock>
+                        </Grid>
+                    </Border>
                     <GridView x:Name="TopSites" HorizontalAlignment="Center" SelectionMode="None" IsItemClickEnabled="True"
                               ItemClick="OnTopSiteClick" RightTapped="OnTopSitesRightTapped" AutomationProperties.Name="Pinned and most visited sites">
                         <GridView.ItemTemplate>
@@ -245,6 +271,18 @@
                             <StackPanel x:Name="ContinueList" />
                         </StackPanel>
                     </Border>
+                    <!-- Headlines (opt-in): text only, from the feeds picked in Settings. -->
+                    <StackPanel x:Name="NewsSection" Visibility="Collapsed" Spacing="8">
+                        <Grid>
+                            <TextBlock Text="News" FontWeight="SemiBold" Foreground="{ThemeResource PocketPrimary}" VerticalAlignment="Center" />
+                            <Button x:Name="NewsRefresh" Style="{StaticResource NavButton}" HorizontalAlignment="Right" Click="OnRefreshFeeds"
+                                    ToolTipService.ToolTip="Refresh headlines" AutomationProperties.Name="Refresh headlines">
+                                <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                            </Button>
+                        </Grid>
+                        <StackPanel x:Name="NewsList" Spacing="6" />
+                        <TextBlock x:Name="NewsNote" Visibility="Collapsed" Foreground="{ThemeResource PocketMuted}" TextWrapping="Wrap" FontSize="12" />
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
 

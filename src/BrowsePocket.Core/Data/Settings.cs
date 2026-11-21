@@ -21,6 +21,21 @@ public sealed record Settings
     /// <summary>Offer "Download this video" for videos and audio a page plays (needs IDM).</summary>
     public bool IdmMediaBar { get; init; } = true;
 
+    /// <summary>Show the weather on the new-tab page (off until chosen: it asks Open-Meteo about the place below).</summary>
+    public bool ShowWeather { get; init; }
+
+    /// <summary>The place for the weather, found by name in Settings; never taken from the PC's location.</summary>
+    public BrowsePocket.Feeds.WeatherPlace? WeatherPlace { get; init; }
+
+    /// <summary>Show temperatures in Fahrenheit (and wind in mph); the default follows the PC's region.</summary>
+    public bool WeatherFahrenheit { get; init; } = !System.Globalization.RegionInfo.CurrentRegion.IsMetric;
+
+    /// <summary>Show headlines on the new-tab page (off until chosen: it asks the feeds below).</summary>
+    public bool ShowNews { get; init; }
+
+    /// <summary>The https feed addresses to read; empty means the default (BBC News · World).</summary>
+    public string[] NewsFeeds { get; init; } = [];
+
     /// <summary>Warn before opening an address made to look like a well-known site (Windows only).</summary>
     public bool LookalikeWarnings { get; init; } = true;
     public bool Gpc { get; init; } = true;

@@ -48,6 +48,11 @@ public static class Engine
 
     public static DownloadCenter Downloads { get; } = new();
 
+    private static NewTabFeeds? _feeds;
+
+    /// <summary>The new-tab page's weather and headlines (opt-in).</summary>
+    public static NewTabFeeds Feeds => _feeds ??= new NewTabFeeds();
+
     private static BrowsePocket.Ai.AiAccount? _ai;
 
     /// <summary>The person's own OpenAI key and the calls made with it (FR-36); off until a key is saved.</summary>

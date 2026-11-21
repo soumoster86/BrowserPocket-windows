@@ -495,6 +495,55 @@ public sealed class BrowserTab
         }
     }
 
+    // ---- Files dropped from Explorer -----------------------------------------------------------
+
+    private TaskCompletionSource<bool>? _dropReply;
+
+    /// <summary>The most file data handed to one page by a drop: it travels through shared memory and is copied once more in the page.</summary>
+    public const long MaxDropBytes = 256L * 1024 * 1024;
+
+    /// <summary>
+    /// Hands files the person dropped on this page to the page, as drag events and file inputs would get them.
+    /// Each file goes to the page through a shared-memory buffer (no network, so a page's security policy can't
+    /// block it). True when the page took them (it handled the drag, or a file input was under the pointer);
+    /// false when it doesn't take drops, the files are too big, or nothing could be sent, so the window can open them instead.
+    /// </summary>
+    public async Task<bool> OfferFilesToPageAsync(IReadOnlyList<DroppedFile> files, double x, double y)
+    {
+        if (Core is not { } core || !Urls.IsWeb(core.Source) || Page != InternalPage.None) return false;
+        var sendable = files.Where(f => f.Length > 0).ToList();
+        if (sendable.Count == 0 || sendable.Sum(f => f.Length) > MaxDropBytes) return false;
+        var buffers = new List<CoreWebView2SharedBuffer>();
+        try
+        {
+            var reply = _dropReply = new TaskCompletionSource<bool>();
+            var id = Guid.NewGuid().ToString("N");
+            for (var i = 0; i < sendable.Count; i++)
+            {
+                var file = sendable[i];
+                var buffer = core.Environment.CreateSharedBuffer((ulong)file.Length);
+                buffers.Add(buffer);
+                using (var target = buffer.OpenStream().AsStreamForWrite())
+                await using (var source = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, useAsync: true))
+                    await source.CopyToAsync(target);
+                // No secret goes to the page here: it can read these files either way, but must never learn the shared one.
+                core.PostSharedBufferToScript(buffer, CoreWebView2SharedBufferAccess.ReadOnly,
+                    JsonSerializer.Serialize(new { bp = "drop", id, i, n = sendable.Count, name = file.Name, type = file.ContentType, x, y }));
+            }
+            var finished = await Task.WhenAny(reply.Task, Task.Delay(TimeSpan.FromSeconds(15)));
+            return finished == reply.Task && reply.Task.Result;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException or UnauthorizedAccessException or IOException or OutOfMemoryException)
+        {
+            Engine.Log($"Files not offered to the page: {e.GetType().Name}: {e.Message}");
+            return false;
+        }
+        finally
+        {
+            foreach (var buffer in buffers) (buffer as IDisposable)?.Dispose();
+        }
+    }
+
     // ---- Internet Download Manager -------------------------------------------------------------
 
     private readonly List<MediaFind> _media = [];
@@ -561,6 +610,21 @@ public sealed class BrowserTab
                    "let last=0;const act=()=>{const t=Date.now();if(t-last>500){last=t;post(n+':act');}};" +
                    "window.addEventListener('wheel',e=>{if(!top||!e.isTrusted||!e.ctrlKey)return;post(n+':zoom:'+(e.deltaY<0?'in':'out'));},{passive:true,capture:true});" +
                    "window.addEventListener('pointerdown',e=>{if(e.isTrusted)act();},true);" +
+                   // Files dropped on the window arrive in shared-memory buffers, one per file: give them to a file input under the
+                   // pointer, or dispatch drag events and see whether the page takes the drop (it calls preventDefault on dragenter/dragover).
+                   "if(top)(()=>{const pend={};const finish=(files,x,y)=>{try{const dt=new DataTransfer();files.forEach(f=>dt.items.add(f));" +
+                   "const el=document.elementFromPoint(x,y)||document.body;const lab=el.closest&&el.closest('label');" +
+                   "const input=(el.closest&&el.closest('input[type=file]'))||(lab&&lab.control&&lab.control.type==='file'?lab.control:null);" +
+                   "if(input&&!input.disabled){let d=dt;if(!input.multiple){d=new DataTransfer();d.items.add(files[0]);}input.files=d.files;" +
+                   "input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));post(n+':drop:yes');return;}" +
+                   "const mk=t=>new DragEvent(t,{bubbles:true,cancelable:true,composed:true,clientX:x,clientY:y,dataTransfer:dt});" +
+                   "const en=mk('dragenter');el.dispatchEvent(en);const ov=mk('dragover');el.dispatchEvent(ov);" +
+                   "if(en.defaultPrevented||ov.defaultPrevented){el.dispatchEvent(mk('drop'));post(n+':drop:yes');}else{el.dispatchEvent(mk('dragleave'));post(n+':drop:no');}" +
+                   "}catch(_){post(n+':drop:no');}};" +
+                   "chrome.webview.addEventListener('sharedbufferreceived',e=>{const d=e.additionalData;if(!d||d.bp!=='drop')return;" +
+                   "const raw=e.getBuffer();const copy=raw.slice(0);chrome.webview.releaseBuffer(raw);" +
+                   "const p=pend[d.id]||(pend[d.id]={files:[],count:0});p.files[d.i]=new File([copy],d.name,{type:d.type});p.count++;" +
+                   "if(p.count===d.n){delete pend[d.id];finish(p.files,d.x,d.y);}});})();" +
                    "window.addEventListener('keydown',e=>{if(!e.isTrusted)return;" +
                    "const c=(e.ctrlKey?'C':'')+(e.shiftKey?'S':'')+(e.altKey?'A':'')+'+'+e.code;" +
                    "if(top&&k.has(c)){e.preventDefault();e.stopImmediatePropagation();post(n+':'+c);return;}" +
@@ -596,6 +660,11 @@ public sealed class BrowserTab
             _lastInput = System.Environment.TickCount64;
             // In split view, clicking into a side makes it the one the address bar and shortcuts act on.
             _owner.OnPageActivity(this);
+            return;
+        }
+        if (topLevel && body is "drop:yes" or "drop:no")
+        {
+            _dropReply?.TrySetResult(body == "drop:yes");
             return;
         }
         if (topLevel && body is "zoom:in" or "zoom:out") _owner.ZoomStep(body == "zoom:in" ? 1 : -1);
