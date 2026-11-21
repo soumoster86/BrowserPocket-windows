@@ -38,8 +38,12 @@ public sealed partial class BrowserWindow
             Engine.Feeds.Changed += RenderFeeds;
             Closed += (_, _) => Engine.Feeds.Changed -= RenderFeeds;
         }
+        RenderBackdrop();
         WeatherCard.Visibility = weather ? Visibility.Visible : Visibility.Collapsed;
+        PrivacyCard.Visibility = ShowsPrivacy ? Visibility.Visible : Visibility.Collapsed;
         NewsSection.Visibility = news ? Visibility.Visible : Visibility.Collapsed;
+        LayoutHomeWidgets();
+        RenderPrivacy();
         if (!weather && !news) return;
         Engine.Feeds.LoadFromCache();
         RenderFeeds();
@@ -73,6 +77,37 @@ public sealed partial class BrowserWindow
         WeatherNoteRun.Text = (feeds.WeatherProblem != null ? feeds.WeatherProblem + " " : "") +
             $"Humidity {forecast.Now.Humidity}% · wind {Math.Round(forecast.Now.Wind)} {forecast.WindUnit}";
         WeatherDays.Children.Clear();
+        if (_weatherTall)
+        {
+            // Beside the privacy card the weather has height to spare: the coming days as a list, with their conditions.
+            WeatherDays.Orientation = Orientation.Vertical;
+            WeatherDays.Spacing = 2;
+            foreach (var day in forecast.Days.Skip(1).Take(6))
+            {
+                var (dayText, daySymbol) = WeatherCodes.Describe(day.Code);
+                var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 5, 0, 5) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var onContainer = ThemeBrush("PocketOnContainer");
+                row.Children.Add(new TextBlock { Text = day.Date.ToString("ddd"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = onContainer, VerticalAlignment = VerticalAlignment.Center });
+                var icon = new TextBlock { Text = daySymbol, FontSize = 20, FontFamily = new FontFamily("Segoe UI Emoji"), VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(icon, 1);
+                row.Children.Add(icon);
+                var words = new TextBlock { Text = dayText, Foreground = onContainer, Opacity = 0.85, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(words, 2);
+                row.Children.Add(words);
+                var temps = new TextBlock { Text = $"{Math.Round(day.High)}° / {Math.Round(day.Low)}°", Foreground = onContainer, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(temps, 3);
+                row.Children.Add(temps);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, $"{day.Date:dddd}: {dayText}, high {Math.Round(day.High)}, low {Math.Round(day.Low)}");
+                WeatherDays.Children.Add(row);
+            }
+            return;
+        }
+        WeatherDays.Orientation = Orientation.Horizontal;
+        WeatherDays.Spacing = 4;
         foreach (var day in forecast.Days.Skip(1).Take(4))
         {
             var column = new StackPanel { Spacing = 2, MinWidth = 54, HorizontalAlignment = HorizontalAlignment.Center };
@@ -153,6 +188,8 @@ public sealed partial class BrowserWindow
     private void OnNewTabPageSizeChanged(object sender, SizeChangedEventArgs e)
     {
         NewTabColumn.Width = Math.Max(240, Math.Min(840, e.NewSize.Width - 48));
+        // Weather and privacy share a row only when there's room; the privacy card is redrawn when its layout changes.
+        if (LayoutHomeWidgets() && PrivacyCard.Visibility == Visibility.Visible) RenderPrivacy();
         // The headlines are one column when narrow and two when wide: lay them out again if that changed.
         if (NewsSection.Visibility == Visibility.Visible && NewsColumnsFor(NewTabColumn.Width) != _newsColumns) RenderNews(Engine.Feeds);
     }

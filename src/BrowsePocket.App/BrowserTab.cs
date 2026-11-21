@@ -10,7 +10,7 @@ using Microsoft.Web.WebView2.Core;
 namespace BrowsePocket.App;
 
 /// <summary>BrowsePocket's own pages, shown in a tab without a WebView2.</summary>
-public enum InternalPage { None, Library, Settings }
+public enum InternalPage { None, Library, Settings, About }
 
 /// <summary>
 /// One tab: its strip item and, once it has a web address, its WebView2. This is the Windows
@@ -22,6 +22,15 @@ public sealed class BrowserTab
 {
     public const string LibraryUrl = "browsepocket://library";
     public const string SettingsUrl = "browsepocket://settings";
+    public const string AboutUrl = "browsepocket://about";
+
+    /// <summary>The address an internal page is known by (in the address bar and the saved session).</summary>
+    public static string UrlFor(InternalPage page) => page switch
+    {
+        InternalPage.Library => LibraryUrl,
+        InternalPage.About => AboutUrl,
+        _ => SettingsUrl,
+    };
 
     private readonly BrowserWindow _owner;
     private WebView2? _view;
@@ -127,15 +136,16 @@ public sealed class BrowserTab
     {
         LibraryUrl or LibraryUrl + "/" => InternalPage.Library,
         SettingsUrl or SettingsUrl + "/" => InternalPage.Settings,
+        AboutUrl or AboutUrl + "/" => InternalPage.About,
         _ => InternalPage.None,
     };
 
     public void ShowInternal(InternalPage page)
     {
         Page = page;
-        Url = page == InternalPage.Library ? LibraryUrl : SettingsUrl;
-        Title = page == InternalPage.Library ? "Library" : "Settings";
-        Item.IconSource = new SymbolIconSource { Symbol = page == InternalPage.Library ? Symbol.Library : Symbol.Setting };
+        Url = UrlFor(page);
+        Title = page switch { InternalPage.Library => "Library", InternalPage.About => "About BrowsePocket", _ => "Settings" };
+        Item.IconSource = new SymbolIconSource { Symbol = page switch { InternalPage.Library => Symbol.Library, InternalPage.About => Symbol.Help, _ => Symbol.Setting } };
         Loading = false;
         Error = null;
         Crashed = false;
@@ -294,7 +304,7 @@ public sealed class BrowserTab
         core.NavigationStarting += OnNavigationStarting;
         core.SourceChanged += (_, _) =>
         {
-            if (Page != InternalPage.None) return;
+            if (Page != InternalPage.None || _atHome) return;
             Url = core.Source;
             Notify();
         };
@@ -831,6 +841,9 @@ public sealed class BrowserTab
         if (!BlockPolicy.ShouldAnswerWithEmptyReply(type, Urls.Host(uri), _pageHost)) return;
         e.Response = environment.CreateWebResourceResponse(null, 204, "No Content", "");
         Blocked++;
+        // The dashboard's counts (Settings › Privacy): sites only, never full addresses, and never from a private window.
+        if (!IsPrivate && Engine.Settings.KeepPrivacyStats)
+            Engine.Stats.Record(DateOnly.FromDateTime(DateTime.Now), Domains.Registrable(_pageHost), Domains.Registrable(Urls.Host(uri)));
         Notify();
     }
 
@@ -1111,8 +1124,34 @@ public sealed class BrowserTab
         }
     }
 
+    /// <summary>True while Home shows the new-tab page over the tab's page; Back returns to that page.</summary>
+    private bool _atHome;
+
+    /// <summary>Home without a home page: the tab shows the new-tab page, and the page it showed stays one Back away.</summary>
+    public void ShowHome()
+    {
+        OfflineOf = null;
+        Page = InternalPage.None;
+        _atHome = _view?.CoreWebView2 is { } core && Urls.IsWeb(core.Source);
+        _view?.CoreWebView2?.Stop();
+        Url = "";
+        Title = "New tab";
+        Item.IconSource = new SymbolIconSource { Symbol = Symbol.World };
+        Loading = false;
+        Error = null;
+        Crashed = false;
+        Readerable = false;
+        Imitation = null;
+        SetHeader(Title);
+        Notify();
+    }
+
+    /// <summary>True when Back leaves Library, Settings or Home for the page the tab showed before.</summary>
+    public bool CanReturnToPage => (Page != InternalPage.None || _atHome) && _view?.CoreWebView2?.Source is { Length: > 0 } source && Urls.IsWeb(source);
+
     public async void Navigate(string url, Grid host, bool typed = false)
     {
+        _atHome = false;
         OfflineOf = null;
         var page = PageFor(url);
         if (page != InternalPage.None)
@@ -1143,10 +1182,11 @@ public sealed class BrowserTab
 
     public void GoBack()
     {
-        if (Page != InternalPage.None && _view?.CoreWebView2 is { } core && core.Source is { Length: > 0 } source && Urls.IsWeb(source))
+        if (CanReturnToPage && _view?.CoreWebView2 is { } core && core.Source is { } source)
         {
-            // Back from Library or Settings returns to the page the tab showed before.
+            // Back from Library, Settings or Home returns to the page the tab showed before.
             Page = InternalPage.None;
+            _atHome = false;
             Url = source;
             Title = core.DocumentTitle;
             SetHeader(Title);

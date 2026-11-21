@@ -23,10 +23,22 @@
         </Style>
     </UserControl.Resources>
 
-    <ScrollViewer Background="{ThemeResource PocketBackground}" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel MaxWidth="760" Padding="24,16,24,40" Spacing="16">
+    <ScrollViewer x:Name="Scroller" Background="{ThemeResource PocketBackground}" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="CardList" MaxWidth="760" Padding="24,16,24,40" Spacing="16">
             <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
             <TextBlock Text="Make it yours. Everything here stays on this PC." Style="{StaticResource Hint}" />
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <AutoSuggestBox x:Name="SettingsSearch" PlaceholderText="Search settings" QueryIcon="Find"
+                                TextChanged="OnSettingsSearchChanged" AutomationProperties.Name="Search settings" />
+                <Button Grid.Column="1" Content="Expand all" Click="OnExpandAll" />
+                <Button Grid.Column="2" Content="Collapse all" Click="OnCollapseAll" />
+            </Grid>
+            <TextBlock x:Name="NoMatches" Text="No settings match. Try another word." Style="{StaticResource Hint}" Visibility="Collapsed" />
 
             <!-- Appearance -->
             <StackPanel Style="{StaticResource Card}">
@@ -46,6 +58,26 @@
                     <x:String>On the new-tab page only</x:String>
                     <x:String>Always</x:String>
                 </ComboBox>
+                <RadioButtons x:Name="AddressBarChoice" Header="Address bar" SelectionChanged="OnAddressBarChanged" MaxColumns="2">
+                    <x:String>At the top</x:String>
+                    <x:String>At the bottom</x:String>
+                </RadioButtons>
+                <ToggleSwitch x:Name="TintToggle" Header="Colour the tab strip and toolbar with the accent" Toggled="OnToggle" Tag="tint" />
+            </StackPanel>
+
+            <!-- Themes: an accent and a new-tab background together. -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="Themes" Style="{StaticResource CardTitle}" />
+                <TextBlock Text="A theme sets the accent color and paints the new-tab page. Pick &#8220;None&#8221; for the plain page; the accent stays as it is." Style="{StaticResource Hint}" />
+                <GridView x:Name="ThemeGrid" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnThemePresetClick"
+                          AutomationProperties.Name="Themes" Margin="-4,0,0,0" />
+                <TextBlock Text="New-tab background picture" Margin="0,8,0,0" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Choose a picture&#8230;" Click="OnChooseBackground" />
+                    <Button x:Name="RemoveBackgroundButton" Content="Remove picture" Click="OnRemoveBackground" />
+                </StackPanel>
+                <TextBlock x:Name="BackgroundStatus" Style="{StaticResource Hint}" />
+                <TextBlock Text="The picture is copied into BrowsePocket's folder on this PC and shown behind the new-tab page, under a veil so the text stays readable. It isn't part of a backup." Style="{StaticResource Hint}" />
             </StackPanel>
 
             <!-- Search -->
@@ -97,7 +129,23 @@
 
             <!-- New tab page: weather and headlines, both off until chosen. -->
             <StackPanel Style="{StaticResource Card}">
-                <TextBlock Text="New tab page" Style="{StaticResource CardTitle}" />
+                <TextBlock Text="Home and new tab page" Style="{StaticResource CardTitle}" />
+                <ToggleSwitch x:Name="HomeButtonToggle" Header="Show the Home button" Toggled="OnToggle" Tag="homebutton" />
+                <RadioButtons x:Name="HomeChoice" Header="Home opens" SelectionChanged="OnHomeChoiceChanged" MaxColumns="2">
+                    <x:String>The new-tab page</x:String>
+                    <x:String>A page of my choice</x:String>
+                </RadioButtons>
+                <Grid x:Name="HomePageRow" ColumnSpacing="8" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="HomePageBox" PlaceholderText="https://example.com" KeyDown="OnHomePageKeyDown" AutomationProperties.Name="Home page address" />
+                    <Button Grid.Column="1" Content="Save" Click="OnSaveHomePage" />
+                </Grid>
+                <TextBlock x:Name="HomePageMessage" Style="{StaticResource Hint}" Visibility="Collapsed" />
+                <ToggleSwitch x:Name="DashboardToggle" Header="Show the privacy dashboard" Toggled="OnToggle" Tag="dashboard" Margin="0,8,0,0" />
+                <TextBlock Text="Ads and trackers blocked, the sites that tried most, and which protections are on. Counted only on this PC." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="WeatherToggle" Header="Show the weather" Toggled="OnToggle" Tag="weather" />
                 <StackPanel x:Name="WeatherOptions" Spacing="8" Visibility="Collapsed">
                     <TextBlock x:Name="WeatherPlaceLabel" />
@@ -151,11 +199,51 @@
                 <TextBlock Text="Checks sites and downloads with Microsoft to warn you about phishing and malware. Turning it off makes BrowsePocket less safe." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="LookalikeToggle" Header="Warn about look-alike addresses" Toggled="OnToggle" Tag="lookalike" />
                 <TextBlock Text="Stops you for a moment before a site whose name imitates a well-known one, such as paypa1.com. BrowsePocket checks this on your PC; nothing is sent anywhere." Style="{StaticResource Hint}" />
+                <ToggleSwitch x:Name="StatsToggle" Header="Count blocked ads and trackers for the dashboard" Toggled="OnToggle" Tag="stats" />
+                <Button Content="Reset the counts" Click="OnResetStats" />
+                <TextBlock Text="The counts name the sites you were on, like history, so clearing history clears them too. Private windows are never counted." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="ClearOnExitToggle" Header="Clear history when the last window closes" Toggled="OnToggle" Tag="clearonexit" />
                 <Button Content="Clear browsing data…" Click="OnClearData" />
                 <TextBlock x:Name="BlockerStatus" Style="{StaticResource Hint}" />
                 <TextBlock Style="{StaticResource Hint}"
                            Text="BrowsePocket itself collects nothing. The web engine, Microsoft Edge WebView2, sends Microsoft diagnostic data according to your Windows diagnostic data setting (Settings › Privacy and security › Diagnostics and feedback)." />
+            </StackPanel>
+
+            <!-- Proxy: applied when BrowsePocket starts, to pages and to BrowsePocket's own requests. -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="Proxy" Style="{StaticResource CardTitle}" />
+                <TextBlock x:Name="ProxyStatus" TextWrapping="Wrap" />
+                <RadioButtons x:Name="ProxyModeChoice" Header="Connect through" SelectionChanged="OnProxyModeChanged">
+                    <x:String>Windows' proxy settings (recommended)</x:String>
+                    <x:String>No proxy</x:String>
+                    <x:String>A proxy server</x:String>
+                    <x:String>An automatic configuration (PAC) script</x:String>
+                </RadioButtons>
+                <StackPanel x:Name="ProxyManual" Spacing="8" Visibility="Collapsed">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="120" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="ProxyScheme" Header="Type" HorizontalAlignment="Stretch">
+                            <x:String>http</x:String>
+                            <x:String>https</x:String>
+                            <x:String>socks5</x:String>
+                        </ComboBox>
+                        <TextBox x:Name="ProxyHost" Grid.Column="1" Header="Server" PlaceholderText="proxy.example.com" AutomationProperties.Name="Proxy server" />
+                        <NumberBox x:Name="ProxyPort" Grid.Column="2" Header="Port" Minimum="1" Maximum="65535" SpinButtonPlacementMode="Hidden" AutomationProperties.Name="Proxy port" />
+                    </Grid>
+                    <TextBox x:Name="ProxyBypass" Header="Don't use the proxy for" PlaceholderText="*.local; 192.168.*; intranet.example.com" />
+                    <TextBlock Text="Separate addresses with semicolons. A proxy that needs a user name and password asks for them when a page first uses it." Style="{StaticResource Hint}" />
+                </StackPanel>
+                <TextBox x:Name="ProxyPac" Header="Script address" PlaceholderText="https://example.com/proxy.pac" Visibility="Collapsed" AutomationProperties.Name="Proxy script address" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Save" Click="OnSaveProxy" Style="{StaticResource AccentButtonStyle}" />
+                    <Button x:Name="ProxyRestartButton" Content="Restart BrowsePocket now" Click="OnRestartForProxy" Visibility="Collapsed" />
+                </StackPanel>
+                <TextBlock x:Name="ProxyMessage" Style="{StaticResource Hint}" Visibility="Collapsed" />
+                <TextBlock Text="The web engine reads this when BrowsePocket starts, so a change takes effect after a restart. Weather, news, filter-list updates and AI use it too (with a script, they use Windows' proxy settings)." Style="{StaticResource Hint}" />
             </StackPanel>
 
             <!-- App lock (FR-37) -->
@@ -233,6 +321,7 @@
                 <TextBlock x:Name="EngineVersion" TextWrapping="Wrap" />
                 <TextBlock Text="Web fixes come with WebView2 updates from Microsoft, not BrowsePocket updates. A site that looks wrong or a web security fix: WebView2. A button, menu or setting that misbehaves: BrowsePocket." Style="{StaticResource Hint}" />
                 <TextBlock Text="Open-source notices: Microsoft Edge WebView2 (Chromium, BSD), Readability.js (Mozilla, Apache 2.0), EasyList and EasyPrivacy (GPLv3 / CC BY-SA 3.0), BouncyCastle (MIT), SQLite (public domain)." Style="{StaticResource Hint}" />
+                <Button Content="More about BrowsePocket" Click="OnOpenAbout" />
                 <TextBlock Text="Designed with ❤️ by SouMoster" HorizontalAlignment="Center" Style="{StaticResource Hint}" />
             </StackPanel>
         </StackPanel>

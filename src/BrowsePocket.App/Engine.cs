@@ -48,6 +48,12 @@ public static class Engine
 
     public static DownloadCenter Downloads { get; } = new();
 
+    /// <summary>Blocked ads and trackers, counted for the new-tab privacy dashboard (never from private windows).</summary>
+    public static BrowsePocket.Blocking.PrivacyStats Stats { get; } = new(Path.Combine(DataDirectory, "privacy-stats.json"));
+
+    /// <summary>The proxy the engine started with; a different saved one needs a restart.</summary>
+    public static ProxySettings StartedProxy { get; private set; } = new();
+
     private static NewTabFeeds? _feeds;
 
     /// <summary>The new-tab page's weather and headlines (opt-in).</summary>
@@ -92,6 +98,10 @@ public static class Engine
     public static void Start()
     {
         Settings = SettingsStore.Load();
+        StartedProxy = Settings.Proxy.Normalized();
+        // BrowsePocket's own requests follow the proxy choice too; null keeps Windows' proxy settings.
+        if (StartedProxy.CreateWebProxy() is { } proxy) HttpClient.DefaultProxy = proxy;
+        Stats.Prune(DateOnly.FromDateTime(DateTime.Now));
 #if DEBUG
         // Debug builds can seed a throw-away key (BP_AI_TEST_KEY) for tests against a local server.
         if (System.Environment.GetEnvironmentVariable("BP_AI_TEST_KEY") is { Length: > 0 } testKey) Ai.Save(testKey, "gpt-test");
@@ -145,6 +155,8 @@ public static class Engine
             // Off by default (design doc 8.3), but enabled so the user can switch it on without a restart.
             EnableTrackingPrevention = true,
             AreBrowserExtensionsEnabled = false,
+            // The proxy (Settings › Proxy) is read by the engine at start; an empty list keeps Windows' proxy settings.
+            AdditionalBrowserArguments = string.Join(' ', StartedProxy.EngineArguments()),
         };
         var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(DataDirectory, "EBWebView"), options);
         // Windows updates the engine in the background; this process keeps running the old one until it restarts.

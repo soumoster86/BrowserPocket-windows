@@ -13,6 +13,8 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <!-- The toolbar moves here when the address bar is set to the bottom (Settings › Appearance). -->
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Tab strip in the title bar (W-01). Tab content is not hosted by the TabView: every
@@ -57,10 +59,16 @@
                     ToolTipService.ToolTip="Forward (Alt+Right)" AutomationProperties.Name="Forward">
                 <FontIcon Glyph="&#xE72A;" FontSize="16" />
             </Button>
-            <Button x:Name="ReloadButton" Grid.Column="2" Style="{StaticResource NavButton}" Click="OnReload"
-                    ToolTipService.ToolTip="Reload (F5)" AutomationProperties.Name="Reload">
-                <FontIcon x:Name="ReloadIcon" Glyph="&#xE72C;" FontSize="16" />
-            </Button>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
+                <Button x:Name="ReloadButton" Style="{StaticResource NavButton}" Click="OnReload"
+                        ToolTipService.ToolTip="Reload (F5)" AutomationProperties.Name="Reload">
+                    <FontIcon x:Name="ReloadIcon" Glyph="&#xE72C;" FontSize="16" />
+                </Button>
+                <Button x:Name="HomeButton" Style="{StaticResource NavButton}" Click="OnHome"
+                        ToolTipService.ToolTip="Home (Alt+Home)" AutomationProperties.Name="Home">
+                    <FontIcon Glyph="&#xE80F;" FontSize="16" />
+                </Button>
+            </StackPanel>
 
             <!-- Omnibox (FR-02): address and search in one field, with suggestions from this PC. -->
             <Grid Grid.Column="3" Margin="4,0" ColumnSpacing="0">
@@ -168,6 +176,7 @@
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem Text="Clear browsing data…" KeyboardAcceleratorTextOverride="Ctrl+Shift+Del" Click="OnClearData" />
                         <MenuFlyoutItem Text="Settings" KeyboardAcceleratorTextOverride="Ctrl+," Click="OnOpenSettings" />
+                        <MenuFlyoutItem Text="About BrowsePocket" Click="OnOpenAbout" />
                         <MenuFlyoutItem x:Name="LockMenuItem" Text="Lock BrowsePocket" Click="OnLockNow" Visibility="Collapsed" />
                     </MenuFlyout>
                 </Button.Flyout>
@@ -216,6 +225,11 @@
                 <ColumnDefinition x:Name="PaneDivCol" Width="0" />
                 <ColumnDefinition x:Name="PaneCol2" Width="0" />
             </Grid.ColumnDefinitions>
+            <!-- Behind the new-tab page: the theme's colours, or a picture under a veil (Settings › Themes). -->
+            <Grid x:Name="HomeBackdrop" Visibility="Collapsed" IsHitTestVisible="False">
+                <Image x:Name="HomeBackdropImage" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                <Rectangle x:Name="HomeBackdropVeil" Fill="{ThemeResource PocketBackground}" Opacity="0.6" Visibility="Collapsed" />
+            </Grid>
             <!-- New-tab page (FR-08), shown while the selected tab has no address. -->
             <ScrollViewer x:Name="NewTabPage" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" SizeChanged="OnNewTabPageSizeChanged">
                 <StackPanel x:Name="NewTabColumn" Width="640" Margin="24,44,24,48" Spacing="28" HorizontalAlignment="Center">
@@ -239,31 +253,125 @@
                                    Text="Ads and trackers are blocked. Your history and bookmarks stay on this PC." />
                     </StackPanel>
 
-                    <!-- Weather (opt-in): now, and the next four days. Open-Meteo asks to be credited. -->
-                    <Border x:Name="WeatherCard" Visibility="Collapsed" Padding="22,18" CornerRadius="24" Background="{ThemeResource PocketContainer}">
-                        <Grid ColumnSpacing="16" RowSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <StackPanel Orientation="Horizontal" Spacing="14">
-                                <TextBlock x:Name="WeatherSymbol" FontSize="52" FontFamily="Segoe UI Emoji" VerticalAlignment="Center" />
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock x:Name="WeatherTemp" FontSize="34" FontWeight="SemiBold" Foreground="{ThemeResource PocketOnContainer}" />
-                                    <TextBlock x:Name="WeatherText" Foreground="{ThemeResource PocketOnContainer}" Opacity="0.85" />
-                                    <TextBlock x:Name="WeatherPlaceText" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource PocketOnContainer}" Opacity="0.85" />
+                    <!-- Weather and privacy side by side when there's room, one above the other when not (LayoutHomeWidgets). -->
+                    <Grid x:Name="WidgetRow" ColumnSpacing="16" RowSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1.25*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <!-- Weather (opt-in): now, and the next four days. Open-Meteo asks to be credited. -->
+                        <Border x:Name="WeatherCard" Grid.Column="0" Visibility="Collapsed" Padding="22,18" CornerRadius="24" Background="{ThemeResource PocketContainer}">
+                            <Grid ColumnSpacing="16" RowSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="14">
+                                    <TextBlock x:Name="WeatherSymbol" FontSize="52" FontFamily="Segoe UI Emoji" VerticalAlignment="Center" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="WeatherTemp" FontSize="34" FontWeight="SemiBold" Foreground="{ThemeResource PocketOnContainer}" />
+                                        <TextBlock x:Name="WeatherText" Foreground="{ThemeResource PocketOnContainer}" Opacity="0.85" />
+                                        <TextBlock x:Name="WeatherPlaceText" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource PocketOnContainer}" Opacity="0.85" />
+                                    </StackPanel>
                                 </StackPanel>
+                                <StackPanel x:Name="WeatherDays" Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                <TextBlock Grid.Row="2" Grid.ColumnSpan="2" FontSize="11" Opacity="0.75" TextWrapping="Wrap" VerticalAlignment="Bottom" Foreground="{ThemeResource PocketOnContainer}">
+                                    <Run x:Name="WeatherNoteRun" /><Run Text="  Weather by Open-Meteo.com" />
+                                </TextBlock>
+                            </Grid>
+                        </Border>
+
+                        <!-- Privacy dashboard: what was blocked, by whom and where, and which protections are on. Counted on this PC only. -->
+                        <Border x:Name="PrivacyCard" Grid.Column="1" Visibility="Collapsed" Padding="22,18" CornerRadius="24" Background="{ThemeResource PocketSurface}"
+                                BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xEA18;" FontSize="18" Foreground="{ThemeResource PocketPrimary}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="Privacy" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="PrivacyPeriod" Grid.Column="2" SelectedIndex="0" SelectionChanged="OnPrivacyPeriodChanged"
+                                              AutomationProperties.Name="Period for the privacy numbers">
+                                        <x:String>Last 7 days</x:String>
+                                        <x:String>Last 30 days</x:String>
+                                        <x:String>Last 90 days</x:String>
+                                    </ComboBox>
+                                    <Button Grid.Column="3" Style="{StaticResource NavButton}" Click="OnPrivacySettings"
+                                            ToolTipService.ToolTip="Privacy settings" AutomationProperties.Name="Privacy settings">
+                                        <FontIcon Glyph="&#xE713;" FontSize="14" />
+                                    </Button>
+                                </Grid>
+
+                                <!-- The headline numbers, then the last seven days. -->
+                                <Grid x:Name="PrivacyNumbers" ColumnSpacing="20" RowSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="1.3*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock x:Name="PrivacyBlocked" FontSize="32" FontWeight="SemiBold" />
+                                        <TextBlock Text="ads and trackers blocked" FontSize="12" Foreground="{ThemeResource PocketMuted}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="2">
+                                        <TextBlock x:Name="PrivacySaved" FontSize="32" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="PrivacySavedNote" Text="of data not downloaded (estimate)" FontSize="12" Foreground="{ThemeResource PocketMuted}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="PrivacyWeekPanel" Grid.Column="2" Spacing="4">
+                                        <Grid x:Name="PrivacyWeek" Height="44" ColumnSpacing="6" AutomationProperties.Name="Blocked each day, last seven days" />
+                                        <Grid x:Name="PrivacyWeekDays" ColumnSpacing="6" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Who tried most, and where. -->
+                                <Grid x:Name="PrivacyLists" ColumnSpacing="20" RowSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Text="Trackers blocked most" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource PocketPrimary}" />
+                                        <StackPanel x:Name="PrivacyTrackers" Spacing="6" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="PrivacySitesPanel" Grid.Column="1" Spacing="6">
+                                        <TextBlock Text="Sites with the most trackers" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource PocketPrimary}" />
+                                        <StackPanel x:Name="PrivacySites" Spacing="6" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Protections in one line: how many are on, and which are off; it opens Privacy settings. -->
+                                <Button x:Name="PrivacyProtectionSummary" Click="OnPrivacySettings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                        Padding="12,8" CornerRadius="14" BorderThickness="0" Background="{ThemeResource PocketContainer}">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <FontIcon x:Name="PrivacyProtectionIcon" Glyph="&#xE73E;" FontSize="13" VerticalAlignment="Center" Foreground="{ThemeResource PocketPrimary}" />
+                                        <TextBlock x:Name="PrivacyProtectionText" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{ThemeResource PocketOnContainer}" />
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock x:Name="PrivacyFoot" FontSize="11" Foreground="{ThemeResource PocketMuted}" TextWrapping="Wrap" />
                             </StackPanel>
-                            <StackPanel x:Name="WeatherDays" Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" FontSize="11" Opacity="0.75" TextWrapping="Wrap" Foreground="{ThemeResource PocketOnContainer}">
-                                <Run x:Name="WeatherNoteRun" /><Run Text="  Weather by Open-Meteo.com" />
-                            </TextBlock>
-                        </Grid>
-                    </Border>
+                        </Border>
+                    </Grid>
 
                     <!-- Top sites: a letter avatar in a colour taken from the address (nothing is fetched for them). -->
                     <StackPanel x:Name="TopSitesSection" Spacing="10">
@@ -326,6 +434,7 @@
 
             <local:LibraryPage x:Name="Library" Visibility="Collapsed" />
             <local:SettingsPage x:Name="SettingsView" Visibility="Collapsed" />
+            <local:AboutPage x:Name="AboutView" Visibility="Collapsed" />
 
             <!-- Reader view: the article in a WebView2 with scripts off, under a small Pocket toolbar. -->
             <Grid x:Name="ReaderPanel" Visibility="Collapsed" Background="{ThemeResource PocketBackground}">
@@ -471,6 +580,6 @@
         </Grid>
 
         <!-- App lock (FR-37): covers everything, tabs included, until the PIN or Windows Hello is given. -->
-        <local:LockOverlay x:Name="LockScreen" Grid.RowSpan="4" Visibility="Collapsed" />
+        <local:LockOverlay x:Name="LockScreen" Grid.RowSpan="5" Visibility="Collapsed" />
     </Grid>
 </Window>

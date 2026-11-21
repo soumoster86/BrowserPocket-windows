@@ -21,6 +21,36 @@ public sealed record Settings
     /// <summary>Offer "Download this video" for videos and audio a page plays (needs IDM).</summary>
     public bool IdmMediaBar { get; init; } = true;
 
+    /// <summary>Show a Home button next to Reload (Windows only).</summary>
+    public bool ShowHomeButton { get; init; } = true;
+
+    /// <summary>Where Home goes: an http(s) address, or empty for the new-tab page.</summary>
+    public string HomePage { get; init; } = "";
+
+    /// <summary>TOP or BOTTOM: where the address bar and its buttons sit (Windows only).</summary>
+    public string AddressBar { get; init; } = "TOP";
+
+    /// <summary>Show the privacy dashboard (blocked ads and trackers, protections) on the new-tab page.</summary>
+    public bool ShowPrivacyDashboard { get; init; } = true;
+
+    /// <summary>Count blocked ads and trackers on this PC for the dashboard. Never in private windows.</summary>
+    public bool KeepPrivacyStats { get; init; } = true;
+
+    /// <summary>A theme from <c>Themes</c> (the new-tab background and the accent it came with), or NONE.</summary>
+    public string ThemePreset { get; init; } = "NONE";
+
+    /// <summary>A picture for the new-tab page, copied into the data folder; empty for none.</summary>
+    public string HomeBackgroundImage { get; init; } = "";
+
+    /// <summary>Colour the tab strip and toolbar with the accent instead of plain surfaces.</summary>
+    public bool TintedChrome { get; init; }
+
+    /// <summary>Card titles collapsed in Settings, so long sections stay out of the way.</summary>
+    public string[] CollapsedSettings { get; init; } = [];
+
+    /// <summary>The web proxy (see <c>ProxySettings</c>); applied when BrowsePocket starts.</summary>
+    public BrowsePocket.Browser.ProxySettings Proxy { get; init; } = new();
+
     /// <summary>Show the weather on the new-tab page (off until chosen: it asks Open-Meteo about the place below).</summary>
     public bool ShowWeather { get; init; }
 

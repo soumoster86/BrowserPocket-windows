@@ -180,8 +180,23 @@ public partial class App : Application
         return window;
     }
 
+    /// <summary>Writes the dashboard counts if they changed; called every minute and when the last window closes.</summary>
+    public static void SaveStats()
+    {
+        try
+        {
+            Engine.Stats.SaveIfChanged();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Engine.Log($"Privacy counts not saved: {e.Message}");
+        }
+    }
+
     private static void OnLastWindowClosed()
     {
+        if (Engine.Settings.ClearHistoryOnExit) Engine.Stats.Clear(null);
+        SaveStats();
         if (!Engine.Settings.ClearHistoryOnExit) return;
         try
         {
@@ -212,6 +227,7 @@ public partial class App : Application
         {
             if (_tidying) return;
             _tidying = true;
+            _ = Task.Run(SaveStats);
             try
             {
                 var lowMemory = MemoryLoadPercent() >= TabLifecycle.HighMemoryLoadPercent;
@@ -253,8 +269,12 @@ public partial class App : Application
     public void RunOnUi(Action work) => _queue?.TryEnqueue(() => work());
 
     /// <summary>Restarts BrowsePocket so it runs the engine Windows just updated; open tabs come back as they were.</summary>
-    public bool RestartForEngineUpdate()
+    public bool RestartForEngineUpdate() => Restart();
+
+    /// <summary>Restarts BrowsePocket with its tabs (a new engine, or a proxy change). False when Windows refused.</summary>
+    public bool Restart()
     {
+        SaveStats();
         SaveSession();
         var reason = AppInstance.Restart("");
         // Restart only returns when it did not happen.

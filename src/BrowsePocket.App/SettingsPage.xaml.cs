@@ -18,7 +18,11 @@ public sealed partial class SettingsPage : UserControl
     /// <summary>True while Refresh sets the controls, and until the first Refresh: control events then are not the user.</summary>
     private bool _loading = true;
 
-    public SettingsPage() => InitializeComponent();
+    public SettingsPage()
+    {
+        InitializeComponent();
+        PrepareCards();
+    }
 
     public BrowserWindow? Owner { get; set; }
 
@@ -38,6 +42,16 @@ public sealed partial class SettingsPage : UserControl
             LockMethodChoice.SelectedIndex = s.LockMethod == "PIN" ? 1 : 0;
             LockOnWindowsToggle.IsOn = s.LockOnWindowsLock;
             BarChoice.SelectedIndex = s.BookmarksBar switch { "NEVER" => 0, "ALWAYS" => 2, _ => 1 };
+            AddressBarChoice.SelectedIndex = s.AddressBar == "BOTTOM" ? 1 : 0;
+            TintToggle.IsOn = s.TintedChrome;
+            FillThemes();
+            HomeButtonToggle.IsOn = s.ShowHomeButton;
+            HomeChoice.SelectedIndex = Urls.IsWeb(s.HomePage) ? 1 : 0;
+            HomePageRow.Visibility = HomeChoice.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            HomePageBox.Text = s.HomePage;
+            DashboardToggle.IsOn = s.ShowPrivacyDashboard;
+            StatsToggle.IsOn = s.KeepPrivacyStats;
+            FillProxy(s.Proxy);
             var engines = Engine.Data.SearchEngines.All();
             EngineChoice.ItemsSource = engines;
             EngineChoice.SelectedItem = SearchEngine.Current(engines, s.SearchEngineId);
@@ -69,6 +83,402 @@ public sealed partial class SettingsPage : UserControl
         {
             _loading = false;
         }
+        ApplyCardStates();
+    }
+
+    // ---- Cards: collapse and search ------------------------------------------------------------
+
+    /// <summary>A settings card: its title, the header button that folds it, and the body that folds away.</summary>
+    private sealed record CardParts(StackPanel Card, string Title, StackPanel Body, FontIcon Chevron, Button Header);
+
+    private readonly List<CardParts> _cards = [];
+
+    /// <summary>
+    /// Turns each card's title into a header that folds the card, and moves the rest into a body underneath it.
+    /// Done once, in code, so every card behaves the same and the markup stays a plain list of cards.
+    /// </summary>
+    private void PrepareCards()
+    {
+        var cardStyle = (Style)Resources["Card"];
+        foreach (var card in CardList.Children.OfType<StackPanel>().Where(c => c.Style == cardStyle).ToList())
+        {
+            if (card.Children.FirstOrDefault() is not TextBlock title) continue;
+            var rest = card.Children.Skip(1).ToList();
+            card.Children.Clear();
+            var body = new StackPanel { Spacing = 10 };
+            foreach (var child in rest) body.Children.Add(child);
+            var chevron = new FontIcon { Glyph = "\uE70D", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            var headerGrid = new Grid { ColumnSpacing = 8 };
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerGrid.Children.Add(title);
+            Grid.SetColumn(chevron, 1);
+            headerGrid.Children.Add(chevron);
+            var header = new Button
+            {
+                Content = headerGrid, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
+                Padding = new Thickness(0, 2, 0, 2),
+            };
+            var parts = new CardParts(card, title.Text, body, chevron, header);
+            header.Click += (_, _) => ToggleCard(parts);
+            card.Children.Add(header);
+            card.Children.Add(body);
+            _cards.Add(parts);
+        }
+    }
+
+    private bool IsCollapsed(CardParts card) => Engine.Settings.CollapsedSettings.Contains(card.Title);
+
+    private void ToggleCard(CardParts card)
+    {
+        if (_searching) return; // while searching, every matching card is open
+        var collapsed = !IsCollapsed(card);
+        var titles = Engine.Settings.CollapsedSettings.Where(t => t != card.Title).ToList();
+        if (collapsed) titles.Add(card.Title);
+        Engine.UpdateSettings(s => s with { CollapsedSettings = [.. titles] });
+        ApplyCardStates();
+    }
+
+    private bool _searching;
+
+    /// <summary>Shows each card open or folded, and while searching, only the cards that match.</summary>
+    private void ApplyCardStates()
+    {
+        var words = (SettingsSearch.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        _searching = words.Length > 0;
+        var shown = 0;
+        foreach (var card in _cards)
+        {
+            var available = card.Card != IdmCard || IdmService.Available;
+            var matches = available && (!_searching || Matches(card, words));
+            card.Card.Visibility = matches ? Visibility.Visible : Visibility.Collapsed;
+            var open = _searching || !IsCollapsed(card);
+            card.Body.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            card.Chevron.Glyph = open ? "\uE70E" : "\uE70D";
+            card.Chevron.Visibility = _searching ? Visibility.Collapsed : Visibility.Visible;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(card.Header, $"{card.Title}, {(open ? "expanded" : "collapsed")}");
+            if (matches) shown++;
+        }
+        NoMatches.Visibility = _searching && shown == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static bool Matches(CardParts card, string[] words)
+    {
+        var text = new System.Text.StringBuilder(card.Title).Append(' ');
+        Collect(card.Body, text);
+        var all = text.ToString();
+        return words.All(w => all.Contains(w, StringComparison.CurrentCultureIgnoreCase));
+    }
+
+    /// <summary>Every word a person can see in a card: labels, switch and box headers, choices and button text.</summary>
+    private static void Collect(DependencyObject element, System.Text.StringBuilder text)
+    {
+        void Add(object? value)
+        {
+            if (value is string str) text.Append(str).Append(' ');
+        }
+        switch (element)
+        {
+            case TextBlock t: Add(t.Text); break;
+            case ToggleSwitch t: Add(t.Header); break;
+            case CheckBox c: Add(c.Content); break;
+            case ComboBox c: Add(c.Header); foreach (var i in c.Items) Add(i); break;
+            case RadioButtons r: Add(r.Header); foreach (var i in r.Items) Add(i); break;
+            case TextBox t: Add(t.Header); Add(t.PlaceholderText); break;
+            case PasswordBox t: Add(t.Header); break;
+            case NumberBox n: Add(n.Header); break;
+            case Slider sl: Add(sl.Header); break;
+            case Button b: Add(b.Content); break;
+        }
+        switch (element)
+        {
+            case Panel panel:
+                foreach (var child in panel.Children) Collect(child, text);
+                break;
+            case Border border when border.Child != null:
+                Collect(border.Child, text);
+                break;
+            case ContentControl { Content: DependencyObject content } when element is not Button:
+                Collect(content, text);
+                break;
+        }
+    }
+
+    private void OnSettingsSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => ApplyCardStates();
+
+    private void OnExpandAll(object sender, RoutedEventArgs e)
+    {
+        Engine.UpdateSettings(s => s with { CollapsedSettings = [] });
+        ApplyCardStates();
+    }
+
+    private void OnCollapseAll(object sender, RoutedEventArgs e)
+    {
+        var titles = _cards.Select(c => c.Title).ToArray();
+        Engine.UpdateSettings(s => s with { CollapsedSettings = titles });
+        ApplyCardStates();
+    }
+
+    /// <summary>Opens Settings on one card, e.g. from the privacy dashboard: clears the search, unfolds it and scrolls to it.</summary>
+    public void Reveal(string title)
+    {
+        if (_cards.FirstOrDefault(c => c.Title == title) is not { } card) return;
+        SettingsSearch.Text = "";
+        if (IsCollapsed(card)) ToggleCard(card);
+        ApplyCardStates();
+        // The page may have only just become visible, and opening it focuses the search box (which scrolls to the top).
+        // Once that has settled, focus moves to the card's header: that brings the card into view, for mouse and keyboard alike.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            UpdateLayout();
+            card.Header.Focus(FocusState.Programmatic);
+            var top = card.Card.TransformToVisual(CardList).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+            Scroller.ChangeView(null, Math.Max(0, top - 8), null, disableAnimation: true);
+        });
+    }
+
+    // ---- Home, address bar, dashboard --------------------------------------------------------------
+
+    private void OnAddressBarChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || AddressBarChoice.SelectedIndex < 0) return;
+        var place = AddressBarChoice.SelectedIndex == 1 ? "BOTTOM" : "TOP";
+        Engine.UpdateSettings(s => s with { AddressBar = place });
+    }
+
+    private void OnHomeChoiceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        HomePageRow.Visibility = HomeChoice.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (_loading) return;
+        if (HomeChoice.SelectedIndex == 0)
+        {
+            SayHome("");
+            Engine.UpdateSettings(s => s with { HomePage = "" });
+        }
+        else
+        {
+            HomePageBox.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private void OnHomePageKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter) OnSaveHomePage(sender, e);
+    }
+
+    private void OnSaveHomePage(object sender, RoutedEventArgs e)
+    {
+        var address = UrlInput.ToAddress(HomePageBox.Text.Trim());
+        if (address == null || !Urls.IsWeb(address))
+        {
+            SayHome("Enter a web address, such as example.com or https://example.com/start.");
+            return;
+        }
+        HomePageBox.Text = address;
+        Engine.UpdateSettings(s => s with { HomePage = address });
+        SayHome("Saved. Home opens " + Urls.Short(address) + ".");
+    }
+
+    private void SayHome(string text)
+    {
+        HomePageMessage.Text = text;
+        HomePageMessage.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnResetStats(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null || !await Owner.ConfirmAsync("Reset the counts?", "The dashboard starts again from zero. Nothing else changes.", "Reset", "Cancel")) return;
+        Engine.Stats.Clear(null);
+        App.SaveStats();
+        Engine.NotifySettingsChanged();
+        Owner.ShowNote("Privacy counts reset");
+    }
+
+    private void OnOpenAbout(object sender, RoutedEventArgs e) => Owner?.OpenInternal(InternalPage.About);
+
+    // ---- Themes -----------------------------------------------------------------------------------
+
+    private void FillThemes()
+    {
+        var s = Engine.Settings;
+        var current = Themes.Normalize(s.ThemePreset);
+        var dark = ActualTheme == ElementTheme.Dark;
+        ThemeGrid.Items.Clear();
+        ThemeGrid.Items.Add(ThemeTile(Themes.None, "None", null, current == Themes.None, dark));
+        foreach (var theme in Themes.Presets) ThemeGrid.Items.Add(ThemeTile(theme.Key, theme.Name, dark ? theme.Dark : theme.Light, current == theme.Key, dark));
+        var hasPicture = s.HomeBackgroundImage.Length > 0 && File.Exists(s.HomeBackgroundImage);
+        BackgroundStatus.Text = hasPicture ? "A picture is set. It shows instead of the theme's colours." : "No picture: the new-tab page uses the theme's colours.";
+        RemoveBackgroundButton.Visibility = hasPicture ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private UIElement ThemeTile(string key, string name, Rgb[]? colours, bool chosen, bool dark)
+    {
+        Microsoft.UI.Xaml.Media.Brush fill;
+        if (colours == null)
+        {
+            fill = Brush("PocketBackground");
+        }
+        else
+        {
+            var gradient = new Microsoft.UI.Xaml.Media.LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1) };
+            for (var i = 0; i < colours.Length; i++)
+                gradient.GradientStops.Add(new Microsoft.UI.Xaml.Media.GradientStop { Color = Windows.UI.Color.FromArgb(255, colours[i].R, colours[i].G, colours[i].B), Offset = colours.Length == 1 ? 0 : (double)i / (colours.Length - 1) });
+            fill = gradient;
+        }
+        var accent = colours == null ? null : Themes.Find(key)?.Accent;
+        var swatch = accent == null ? (Rgb?)null : Accents.Build(accent, dark).Primary;
+        var box = new Grid { Width = 112, Height = 72, CornerRadius = new CornerRadius(14), Background = fill, BorderThickness = new Thickness(chosen ? 2 : 1) };
+        box.BorderBrush = Brush(chosen ? "PocketPrimary" : "PocketOutline");
+        if (swatch is { } dot)
+        {
+            box.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse
+            {
+                Width = 18, Height = 18, Margin = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, dot.R, dot.G, dot.B)),
+            });
+        }
+        if (chosen) box.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 14, Margin = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top });
+        var label = new TextBlock { Text = name, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center };
+        var tile = new StackPanel { Spacing = 4, Tag = key, Children = { box, label } };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, chosen ? name + " theme, selected" : name + " theme");
+        return tile;
+    }
+
+    /// <summary>A Pocket colour for this page's theme (the app's resources alone would give the wrong theme's colour).</summary>
+    private Microsoft.UI.Xaml.Media.Brush Brush(string key) =>
+        (Microsoft.UI.Xaml.Media.Brush)((ResourceDictionary)Application.Current.Resources.ThemeDictionaries[ActualTheme == ElementTheme.Dark ? "Dark" : "Light"])[key];
+
+    private void OnThemePresetClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not FrameworkElement { Tag: string key }) return;
+        var theme = Themes.Find(key);
+        Engine.UpdateSettings(s => theme == null ? s with { ThemePreset = Themes.None } : s with { ThemePreset = theme.Key, AccentColor = theme.Accent });
+        FillThemes();
+        FillAccents(Engine.Settings.AccentColor);
+    }
+
+    private async void OnChooseBackground(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null) return;
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary, ViewMode = PickerViewMode.Thumbnail };
+        foreach (var type in new[] { ".jpg", ".jpeg", ".png", ".webp", ".bmp" }) picker.FileTypeFilter.Add(type);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(Owner));
+        var file = await picker.PickSingleFileAsync();
+        if (file == null) return;
+        try
+        {
+            var info = new FileInfo(file.Path);
+            if (info.Length > 25 * 1024 * 1024)
+            {
+                await Owner.MessageAsync("That picture is too large", "Choose a picture under 25 MB.");
+                return;
+            }
+            var folder = Path.Combine(Engine.DataDirectory, "backgrounds");
+            Directory.CreateDirectory(folder);
+            // A new name each time, so the page never shows a cached copy of the previous picture.
+            var target = Path.Combine(folder, $"home-{DateTime.Now:yyyyMMddHHmmss}{info.Extension.ToLowerInvariant()}");
+            await Task.Run(() => File.Copy(file.Path, target, overwrite: true));
+            var old = Engine.Settings.HomeBackgroundImage;
+            Engine.UpdateSettings(s => s with { HomeBackgroundImage = target });
+            DeleteBackground(old);
+            FillThemes();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await Owner.MessageAsync("Couldn't use that picture", ex.Message);
+        }
+    }
+
+    private void OnRemoveBackground(object sender, RoutedEventArgs e)
+    {
+        var old = Engine.Settings.HomeBackgroundImage;
+        Engine.UpdateSettings(s => s with { HomeBackgroundImage = "" });
+        DeleteBackground(old);
+        FillThemes();
+    }
+
+    /// <summary>Removes a copied picture, only ever one inside BrowsePocket's own backgrounds folder.</summary>
+    private static void DeleteBackground(string path)
+    {
+        if (path.Length == 0) return;
+        var folder = Path.GetFullPath(Path.Combine(Engine.DataDirectory, "backgrounds")) + Path.DirectorySeparatorChar;
+        try
+        {
+            var full = Path.GetFullPath(path);
+            if (full.StartsWith(folder, StringComparison.OrdinalIgnoreCase) && File.Exists(full)) File.Delete(full);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Engine.Log($"Old background not removed: {e.Message}");
+        }
+    }
+
+    // ---- Proxy ------------------------------------------------------------------------------------
+
+    private void FillProxy(ProxySettings saved)
+    {
+        var p = saved.Normalized();
+        ProxyModeChoice.SelectedIndex = Math.Max(0, ProxySettings.Modes.ToList().IndexOf(p.Mode));
+        ProxyScheme.SelectedItem = p.Scheme;
+        ProxyHost.Text = p.Host;
+        ProxyPort.Value = p.Port;
+        ProxyBypass.Text = p.Bypass;
+        ProxyPac.Text = p.PacUrl;
+        ShowProxyFields();
+        UpdateProxyStatus();
+    }
+
+    private void ShowProxyFields()
+    {
+        var mode = ProxySettings.Modes[Math.Max(0, ProxyModeChoice.SelectedIndex)];
+        ProxyManual.Visibility = mode == "MANUAL" ? Visibility.Visible : Visibility.Collapsed;
+        ProxyPac.Visibility = mode == "PAC" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateProxyStatus()
+    {
+        var saved = Engine.Settings.Proxy.Normalized();
+        var pending = saved != Engine.StartedProxy;
+        ProxyStatus.Text = pending
+            ? $"In use now: {Engine.StartedProxy.Describe()}. After a restart: {saved.Describe()}."
+            : $"In use: {saved.Describe()}.";
+        ProxyRestartButton.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnProxyModeChanged(object sender, SelectionChangedEventArgs e) => ShowProxyFields();
+
+    private void OnSaveProxy(object sender, RoutedEventArgs e)
+    {
+        var proxy = new ProxySettings
+        {
+            Mode = ProxySettings.Modes[Math.Max(0, ProxyModeChoice.SelectedIndex)],
+            Scheme = ProxyScheme.SelectedItem as string ?? "http",
+            Host = ProxyHost.Text,
+            Port = double.IsNaN(ProxyPort.Value) ? 0 : (int)ProxyPort.Value,
+            Bypass = ProxyBypass.Text,
+            PacUrl = ProxyPac.Text,
+        }.Normalized();
+        if (proxy.Problem() is { } problem)
+        {
+            SayProxy(problem);
+            return;
+        }
+        Engine.UpdateSettings(s => s with { Proxy = proxy });
+        UpdateProxyStatus();
+        SayProxy(proxy == Engine.StartedProxy ? "Saved. Nothing changes: this is the proxy in use." : "Saved. Restart BrowsePocket to use it.");
+    }
+
+    private void SayProxy(string text)
+    {
+        ProxyMessage.Text = text;
+        ProxyMessage.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnRestartForProxy(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null || !await Owner.ConfirmAsync("Restart BrowsePocket?", "Your tabs come back as they were. Private windows close.", "Restart", "Not now")) return;
+        if (!App.Current!.Restart()) SayProxy("BrowsePocket couldn't restart itself. Close it and open it again.");
     }
 
     private void FillCustomEngines(List<SearchEngine> engines)
@@ -477,6 +887,10 @@ public sealed partial class SettingsPage : UserControl
             "askwhere" => s with { AskWhereToSave = on },
             "serif" => s with { ReaderSerif = on },
             "winlock" => s with { LockOnWindowsLock = on },
+            "tint" => s with { TintedChrome = on },
+            "homebutton" => s with { ShowHomeButton = on },
+            "dashboard" => s with { ShowPrivacyDashboard = on },
+            "stats" => s with { KeepPrivacyStats = on },
             _ => s,
         });
     }
@@ -691,7 +1105,13 @@ public sealed partial class SettingsPage : UserControl
             2 => TimeSpan.FromDays(7),
             _ => null,
         };
-        if (history.IsChecked == true) Engine.Data.History.Clear(span);
+        if (history.IsChecked == true)
+        {
+            Engine.Data.History.Clear(span);
+            // The dashboard's counts name sites like history does, so they go with it (whole days: they're kept per day).
+            Engine.Stats.Clear(span == null ? null : DateOnly.FromDateTime(DateTime.Now - span.Value));
+            App.SaveStats();
+        }
         if (downloads.IsChecked == true) Engine.Downloads.ClearFinished();
 
         var kinds = (CoreWebView2BrowsingDataKinds)0;

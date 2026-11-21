@@ -98,10 +98,18 @@ public sealed partial class BrowserWindow : Window
             < 18 => "Good afternoon",
             _ => "Good evening",
         };
+        ApplyAddressBarPosition();
+        ApplyChromeLook();
+        Root.ActualThemeChanged += (_, _) =>
+        {
+            ApplyChromeLook();
+            if (_current?.IsBlank == true) RefreshFeedsView();
+        };
         LockScreen.Owner = this;
         LockService.Changed += ApplyLock;
         Library.Owner = this;
         SettingsView.Owner = this;
+        AboutView.Owner = this;
         DownloadsPanel.Owner = this;
         AddKeyboardShortcuts();
         AppWindow.Closing += OnClosing;
@@ -161,7 +169,9 @@ public sealed partial class BrowserWindow : Window
     private void OnSettingsChanged()
     {
         ApplyLock();
+        ApplyAddressBarPosition();
         if (!IsPrivate) ApplyTheme();
+        ApplyChromeLook();
         if (_current?.IsBlank == true) RefreshFeedsView();
         foreach (var tab in _tabs)
         {
@@ -172,6 +182,15 @@ public sealed partial class BrowserWindow : Window
             }
         }
         UpdateToolbar();
+    }
+
+    /// <summary>The address bar and its buttons sit under the tabs, or along the bottom of the window.</summary>
+    private void ApplyAddressBarPosition()
+    {
+        var bottom = Engine.Settings.AddressBar == "BOTTOM";
+        Grid.SetRow(ToolbarHost, bottom ? 4 : 1);
+        ToolbarHost.BorderThickness = bottom ? new Thickness(0, 1, 0, 0) : new Thickness(0, 0, 0, 1);
+        ToolbarHost.Padding = bottom ? new Thickness(8, 6, 8, 6) : new Thickness(8, 4, 8, 6);
     }
 
     private void ApplyTheme() => Root.RequestedTheme = Engine.Settings.Theme switch
@@ -193,6 +212,9 @@ public sealed partial class BrowserWindow : Window
         Root.RequestedTheme = IsDark ? ElementTheme.Light : ElementTheme.Dark;
         Root.RequestedTheme = wanted;
         _barSignature = null; // the bookmarks bar draws some colours itself
+        _backdropSignature = null;
+        ApplyChromeLook();
+        if (_current?.IsBlank == true) RefreshFeedsView();
         UpdateToolbar();
     }
 
@@ -221,10 +243,10 @@ public sealed partial class BrowserWindow : Window
         var existing = _tabs.FirstOrDefault(t => t.Page == page);
         if (existing != null) Tabs.SelectedItem = existing.Item;
         else if (_current is { IsBlank: true } blank) blank.ShowInternal(page);
-        else OpenTab(page == InternalPage.Library ? BrowserTab.LibraryUrl : BrowserTab.SettingsUrl, select: true);
+        else OpenTab(BrowserTab.UrlFor(page), select: true);
         if (page == InternalPage.Library) Library.Show(section);
         UpdateToolbar();
-        (page == InternalPage.Library ? (Control)Library : SettingsView).Focus(FocusState.Programmatic);
+        (page switch { InternalPage.Library => (Control)Library, InternalPage.About => AboutView, _ => SettingsView }).Focus(FocusState.Programmatic);
     }
 
     /// <summary>
@@ -566,13 +588,17 @@ public sealed partial class BrowserWindow : Window
         if (tab == null) return;
         var web = tab.Page == InternalPage.None && !tab.IsBlank;
         NewTabPage.Visibility = tab.IsBlank ? Visibility.Visible : Visibility.Collapsed;
+        HomeBackdrop.Visibility = NewTabPage.Visibility;
         Library.Visibility = tab.Page == InternalPage.Library ? Visibility.Visible : Visibility.Collapsed;
         SettingsView.Visibility = tab.Page == InternalPage.Settings ? Visibility.Visible : Visibility.Collapsed;
+        AboutView.Visibility = tab.Page == InternalPage.About ? Visibility.Visible : Visibility.Collapsed;
+        if (tab.Page == InternalPage.About) AboutView.Refresh();
         if (tab.Page == InternalPage.Settings) SettingsView.Refresh();
         if (tab.Page == InternalPage.Library) Library.Refresh();
         tab.Show(true);
 
-        BackButton.IsEnabled = tab.CanGoBack || (tab.Page != InternalPage.None && tab.Core?.Source is { } s && Urls.IsWeb(s));
+        BackButton.IsEnabled = tab.CanGoBack || tab.CanReturnToPage;
+        HomeButton.Visibility = Engine.Settings.ShowHomeButton ? Visibility.Visible : Visibility.Collapsed;
         ForwardButton.IsEnabled = tab.CanGoForward;
         ReloadIcon.Glyph = tab.Loading ? "" : "";
         ToolTipService.SetToolTip(ReloadButton, tab.Loading ? "Stop (Esc)" : "Reload (F5)");
@@ -880,6 +906,26 @@ public sealed partial class BrowserWindow : Window
 
     private void OnForward(object sender, RoutedEventArgs e) => _current?.GoForward();
     private void OnReload(object sender, RoutedEventArgs e) => _current?.ReloadOrStop();
+
+    private void OnHome(object sender, RoutedEventArgs e) => GoHome();
+
+    /// <summary>Home: the page chosen in Settings, or the new-tab page in this tab (the page it left stays behind Back).</summary>
+    private void GoHome()
+    {
+        if (_current is not { } tab) return;
+        LeaveOmnibox();
+        CloseReader();
+        var home = Engine.Settings.HomePage;
+        if (Urls.IsWeb(home))
+        {
+            Navigate(tab, home, typed: false);
+            return;
+        }
+        if (!tab.IsBlank) tab.ShowHome();
+        UpdateToolbar();
+        LoadTopSites();
+        HomeSearch.Focus(FocusState.Programmatic);
+    }
 
     // ---- Bookmarks, reading list ----------------------------------------------------------
 
@@ -1271,6 +1317,7 @@ public sealed partial class BrowserWindow : Window
     private void OnOpenHistory(object sender, RoutedEventArgs e) => OpenInternal(InternalPage.Library, "history");
     private void OnOpenBookmarks(object sender, RoutedEventArgs e) => OpenInternal(InternalPage.Library, "bookmarks");
     private void OnOpenSettings(object sender, RoutedEventArgs e) => OpenInternal(InternalPage.Settings);
+    private void OnOpenAbout(object sender, RoutedEventArgs e) => OpenInternal(InternalPage.About);
     private void OnPrint(object sender, RoutedEventArgs e) => _current?.Print();
     private void OnClearData(object sender, RoutedEventArgs e) => _ = SettingsPage.ClearBrowsingDataAsync(this);
 
@@ -1400,6 +1447,7 @@ public sealed partial class BrowserWindow : Window
         >= VirtualKey.F1 and <= VirtualKey.F12 => "F" + (key - VirtualKey.F1 + 1),
         VirtualKey.Tab => "Tab",
         VirtualKey.Delete => "Delete",
+        VirtualKey.Home => "Home",
         (VirtualKey)188 => "Comma",
         (VirtualKey)187 => "Equal",
         (VirtualKey)189 => "Minus",
@@ -1452,6 +1500,7 @@ public sealed partial class BrowserWindow : Window
         Add(VirtualKeyModifiers.None, VirtualKey.F6, FocusOmnibox);
         Add(VirtualKeyModifiers.Menu, VirtualKey.Left, () => { _current?.GoBack(); UpdateToolbar(); });
         Add(VirtualKeyModifiers.Menu, VirtualKey.Right, () => _current?.GoForward());
+        Add(VirtualKeyModifiers.Menu, VirtualKey.Home, GoHome);
         Add(VirtualKeyModifiers.None, VirtualKey.F5, () => _current?.ReloadOrStop());
         Add(ctrl, VirtualKey.R, () => _current?.ReloadOrStop());
         Add(ctrl, VirtualKey.P, () => _current?.Print());

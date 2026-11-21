@@ -102,6 +102,26 @@ Built and checked in the running app:
   (now with the certificate wording instead of "you're offline"). A hidden background request to another server just
   fails, as in other browsers: Netflix calls privatecrosspartner.tls.prod.netflix.net, whose private certificate fails
   everywhere, and BrowsePocket used to replace the whole Netflix page with an error for it (`CertificatePolicy`).
+- Privacy dashboard on the new-tab page (Settings › Home and new tab page, on by default): ads and trackers blocked
+  over 7, 30 or 90 days, an estimate of data not downloaded (20 KB per blocked request), the last seven days as a small
+  bar chart, the top trackers (and, when there's room, the top sites), and the protections in one line that opens
+  Privacy settings. Beside the weather when both are on and the page is wide enough, else one above the other. Counts
+  are kept on this PC only (`PrivacyStats`, privacy-stats.json, 90 days plus an all-time total), name sites like
+  history does and so are cleared with history; private windows never count. Counting can be turned off or reset.
+- Home button beside Reload (on by default, Alt+Home): the new-tab page in the same tab (Back returns to the page), or
+  a web page of your choice. Address bar at the top or the bottom of the window (Settings › Appearance).
+- Settings: a search box that keeps only the cards with matching words (labels, switches, choices, buttons), and every
+  card folds from its title; folded cards are remembered. Expand all / Collapse all.
+- Proxy (Settings › Proxy): Windows' proxy settings (default), no proxy, a proxy server (http, https or socks5, with
+  addresses to skip) or a PAC script. The engine takes it as start-up switches, so it needs a restart (offered); a
+  setting with a problem falls back to Windows' proxy rather than cutting the browser off, and the fields can't carry
+  other switches (`ProxySettings`). BrowsePocket's own requests follow it too (with PAC, Windows' settings).
+- Themes (Settings › Themes): eight themes that set the accent and paint the new-tab page with a soft gradient (checked
+  for text contrast in light and dark), or a picture of your own under a veil. An option colours the tab strip and
+  toolbar with the accent. Home, address bar, theme and tint go into a backup; the picture and the proxy don't.
+- About BrowsePocket (menu, or Settings › About): versions of the app and the web engine with a "Copy these details"
+  button, the protections in force, where the data lives (with the real folder for a packaged install), every
+  connection the app makes on its own, keyboard shortcuts and the open-source notices.
 - Protected video (DRM): Netflix and Prime Video don't play in BrowsePocket, though the same account plays in Chrome
   and Edge on the same PC. Inside the app the WebView2 engine offers PlayReady but can't start it (`createMediaKeys`
   fails with "Failed to initialize CDM"), and its Widevine starts but the services refuse to license it (Prime Video's
@@ -248,6 +268,10 @@ Not verified yet:
 - Weather and news were checked against saved real responses (BBC, The Hindu, Open-Meteo) served from a local test
   server: in the environment used for testing, the app process couldn't reach the internet itself (the same code ran
   fine in a plain .NET program), so live requests from the app haven't been seen. Check it on your PC.
+- Dashboard, themes, Home, settings search and About were checked in the Debug build on a test data folder (with
+  seeded counts and the saved weather and news responses); the jump from the dashboard to Privacy settings and the
+  narrow-window stacking were checked too. A proxy was not tried against a real proxy server: the switches and the
+  proxy for BrowsePocket's own requests are covered by tests only. The address bar at the bottom was looked at on the About page; its menus opening upward were not tried.
 - Netflix and Prime Video: the cause was seen on the real sites (signed in by the user) by watching the players
   through the engine's local debugging port, and with a local page that asks which DRM systems start. One Debug run
   did play Netflix, most likely luck on the licence server's side; it couldn't be repeated in the signed build.

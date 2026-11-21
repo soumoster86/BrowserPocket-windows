@@ -33,6 +33,7 @@ public sealed class BrowserData : IDisposable
     {
         "searchEngineId", "searchSuggestions", "blocking", "block3pCookies", "hideCookieBanners", "httpsOnly", "safeBrowsing", "gpc", "theme",
         "readerTheme", "readerFontSize", "readerSerif", "win.bookmarksBar", "win.lookalike", "win.accent",
+        "win.homeButton", "win.homePage", "win.addressBar", "win.themePreset", "win.tintedChrome", "win.privacyDashboard",
     };
 
     /// <summary>The most an offline copy may take: a page larger than this is saved to the list without a copy.</summary>
@@ -250,6 +251,12 @@ public sealed class BrowserData : IDisposable
         ["win.bookmarksBar"] = new("string", s.BookmarksBar),
         ["win.lookalike"] = new("boolean", Bool(s.LookalikeWarnings)),
         ["win.accent"] = new("string", s.AccentColor),
+        ["win.homeButton"] = new("boolean", Bool(s.ShowHomeButton)),
+        ["win.homePage"] = new("string", s.HomePage),
+        ["win.addressBar"] = new("string", s.AddressBar),
+        ["win.themePreset"] = new("string", s.ThemePreset),
+        ["win.tintedChrome"] = new("boolean", Bool(s.TintedChrome)),
+        ["win.privacyDashboard"] = new("boolean", Bool(s.ShowPrivacyDashboard)),
     };
 
     /// <summary>Applies the preferences BrowsePocket knows; anything else (phone-only, newer) is ignored.</summary>
@@ -277,6 +284,13 @@ public sealed class BrowserData : IDisposable
             BookmarksBar = S("win.bookmarksBar", s.BookmarksBar) is var bar && bar is "NEWTAB" or "ALWAYS" or "NEVER" ? bar : s.BookmarksBar,
             LookalikeWarnings = B("win.lookalike", s.LookalikeWarnings),
             AccentColor = BrowsePocket.Ui.Accents.Normalize(S("win.accent", s.AccentColor)),
+            ShowHomeButton = B("win.homeButton", s.ShowHomeButton),
+            // Only a web address is taken as a home page; anything else keeps the new-tab page.
+            HomePage = S("win.homePage", s.HomePage) is var home && (home.Length == 0 || BrowsePocket.Browser.Urls.IsWeb(home)) ? home : s.HomePage,
+            AddressBar = S("win.addressBar", s.AddressBar) is var place && place is "TOP" or "BOTTOM" ? place : s.AddressBar,
+            ThemePreset = BrowsePocket.Ui.Themes.Normalize(S("win.themePreset", s.ThemePreset)),
+            TintedChrome = B("win.tintedChrome", s.TintedChrome),
+            ShowPrivacyDashboard = B("win.privacyDashboard", s.ShowPrivacyDashboard),
         };
     }
 
