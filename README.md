@@ -93,6 +93,11 @@ Built and checked in the running app:
 - Pop-ups only right after a real click or key press. WebView2 reports timer-driven pop-ups as user-initiated, so a page script reports trusted input instead.
 - Shortcuts work while a page has focus: a script forwards BrowsePocket's own keys, with a per-run secret, because WebView2 keeps keys from XAML accelerators.
 - Downloads panel (progress, pause, cancel, show in folder), Downloads folder or ask each time, a confirmation for program files, SmartScreen blocks shown as blocked.
+- Blocking and a site's own data calls: WebView2 can only answer a blocked request, not cancel it, so BrowsePocket
+  answers with an empty reply. That works like a network error for a third-party tracker, but is a fake success for the
+  site's own XHR/fetch call, which broke Netflix playback ("sign-in problem", error D7121-1957-205064) because
+  EasyPrivacy lists Netflix's own player-log endpoint. The site's own XHR/fetch calls are now let through
+  (`BlockPolicy`); third-party calls, scripts, images and frames are still blocked.
 - Look-alike address warning (Settings › Privacy, on by default): before a page loads, an address made to pass for
   one of about 50 well-known sites (paypa1.com, rnicrosoft.com, a Cyrillic "а" in paypal, paypal.com.sign-in.net,
   paypal.github.io) stops on a page offering the real site or "Continue anyway". Checked on the PC, nothing sent.
@@ -231,6 +236,8 @@ Not verified yet:
 - Weather and news were checked against saved real responses (BBC, The Hindu, Open-Meteo) served from a local test
   server: in the environment used for testing, the app process couldn't reach the internet itself (the same code ran
   fine in a plain .NET program), so live requests from the app haven't been seen. Check it on your PC.
+- Netflix itself wasn't tried (no account to sign in with here). The fix was checked with a local page that calls a
+  blocked same-site endpoint, before and after; other causes (third-party cookie blocking, DRM) weren't ruled out.
 - The look-alike list is short and fixed (it can miss a brand, and may flag a real site close to a brand's name).
 - Pop-ups opened by a real mouse click haven't been tried.
 - Tab drag-and-drop (tear-off and moving between windows) and the hover preview weren't confirmed

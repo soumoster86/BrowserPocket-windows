@@ -809,7 +809,10 @@ public sealed class BrowserTab
         if (!BlockingOnHere || _pageHost.Length == 0) return;
         // Main-frame navigations are never blocked, so a user can always reach a site they typed.
         if (e.ResourceContext == CoreWebView2WebResourceContext.Document && uri == _pendingNavigation) return;
-        if (!Engine.Blocker.ShouldBlock(uri, _pageHost, TypeOf(e.ResourceContext, uri))) return;
+        var type = TypeOf(e.ResourceContext, uri);
+        if (!Engine.Blocker.ShouldBlock(uri, _pageHost, type)) return;
+        // A site's own data calls (Netflix's player log) aren't answered with a fake empty reply: its code would break on it.
+        if (!BlockPolicy.ShouldAnswerWithEmptyReply(type, Urls.Host(uri), _pageHost)) return;
         e.Response = environment.CreateWebResourceResponse(null, 204, "No Content", "");
         Blocked++;
         Notify();
