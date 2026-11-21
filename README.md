@@ -125,7 +125,10 @@ Built and checked in the running app:
   toolbar with the accent. Home, address bar, theme and tint go into a backup; the picture and the proxy don't.
 - About BrowsePocket (menu, or Settings › About): versions of the app and the web engine with a "Copy these details"
   button, the protections in force, where the data lives (with the real folder for a packaged install), every
-  connection the app makes on its own, keyboard shortcuts and the open-source notices.
+  connection the app makes on its own, keyboard shortcuts and the open-source notices. "How updates work" says what
+  updates itself and what doesn't, for the way the copy was installed: the web engine updates through Microsoft; the
+  app updates through the Microsoft Store, or by installing a newer package over it when it came from a package file
+  (it has no updater of its own and never checks for one).
 - Protected video (DRM): Netflix and Prime Video don't play in BrowsePocket, though the same account plays in Chrome
   and Edge on the same PC. Inside the app the WebView2 engine offers PlayReady but can't start it (`createMediaKeys`
   fails with "Failed to initialize CDM"), and its Widevine starts but the services refuse to license it (Prime Video's

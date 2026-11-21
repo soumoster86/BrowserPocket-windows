@@ -55,6 +55,8 @@ public sealed partial class AboutPage : UserControl
             (s.AppLock, "The app lock asks for your PIN or Windows Hello when BrowsePocket opens."),
         ]);
 
+        FillUpdates();
+
         DataFolder.Text = RealDataFolder();
         DataNote.Text = DefaultBrowserService.IsPackaged
             ? "Windows keeps this folder inside the app's package storage, and removes it when BrowsePocket is uninstalled."
@@ -122,6 +124,61 @@ public sealed partial class AboutPage : UserControl
         {
             return Engine.DataDirectory;
         }
+    }
+
+    /// <summary>How this copy was installed: from the Microsoft Store, from a package file, or as a plain program.</summary>
+    private static string InstallKind()
+    {
+        if (!DefaultBrowserService.IsPackaged) return "program";
+        try
+        {
+            return Windows.ApplicationModel.Package.Current.SignatureKind == Windows.ApplicationModel.PackageSignatureKind.Store ? "store" : "package";
+        }
+        catch (Exception e) when (e is InvalidOperationException or COMException)
+        {
+            return "package";
+        }
+    }
+
+    /// <summary>One heading and one explanation per part, so a person knows what updates when, and what they must do.</summary>
+    private void FillUpdates()
+    {
+        UpdateList.Children.Clear();
+        void Part(string title, string text)
+        {
+            var part = new StackPanel { Spacing = 2 };
+            part.Children.Add(new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            part.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Opacity = 0.85 });
+            UpdateList.Children.Add(part);
+        }
+
+        var kind = InstallKind();
+        Part("The web engine (Microsoft Edge WebView2): automatic",
+            "Microsoft updates it in the background, on its own schedule. It draws every page and brings the web security fixes. "
+            + "When a newer one has been installed, BrowsePocket shows a bar to restart so you use it. Your tabs come back as they were.");
+        switch (kind)
+        {
+            case "store":
+                Part("BrowsePocket: automatic, through the Microsoft Store",
+                    "Windows updates BrowsePocket when a new version is published in the Store, if automatic app updates are on. "
+                    + "To check now, open the Microsoft Store, then Library, then Get updates.");
+                UpdateNote.Text = "Your bookmarks, history and settings stay through an update.";
+                break;
+            case "package":
+                Part("BrowsePocket: you install new versions yourself",
+                    "This copy was installed from a package file, not from the Microsoft Store, so Windows doesn't update it by itself. "
+                    + "When you get a newer package file, install it over this one. Your bookmarks, history and settings stay.");
+                UpdateNote.Text = "BrowsePocket never checks for updates on its own and sends nothing to find out.";
+                break;
+            default:
+                Part("BrowsePocket: you replace the program yourself",
+                    "This copy runs from a folder, so it doesn't update itself. To update, replace the program's files with the new version's. "
+                    + "Your data is in a separate folder and stays.");
+                UpdateNote.Text = "BrowsePocket never checks for updates on its own and sends nothing to find out.";
+                break;
+        }
+        var engineLine = Engine.EngineUpdateReady ? "A newer web engine is waiting: restart to use it (see above)." : "The web engine is up to date for this session.";
+        UpdateNote.Text = engineLine + " " + UpdateNote.Text;
     }
 
     /// <summary>A Pocket colour for this page's theme (the app's resources alone would give the wrong theme's colour).</summary>

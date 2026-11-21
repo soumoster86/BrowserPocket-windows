@@ -60,6 +60,13 @@
                 </StackPanel>
             </StackPanel>
 
+            <!-- How each part gets updated, for the way this copy was installed. -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="How updates work" Style="{StaticResource CardTitle}" />
+                <StackPanel x:Name="UpdateList" Spacing="12" />
+                <TextBlock x:Name="UpdateNote" Style="{StaticResource Hint}" />
+            </StackPanel>
+
             <!-- What protects you -->
             <StackPanel Style="{StaticResource Card}">
                 <TextBlock Text="How BrowsePocket protects your privacy" Style="{StaticResource CardTitle}" />
