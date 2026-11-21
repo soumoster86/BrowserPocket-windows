@@ -148,11 +148,14 @@
                         <MenuFlyoutItem Text="New tab" KeyboardAcceleratorTextOverride="Ctrl+T" Click="OnNewTab" />
                         <MenuFlyoutItem Text="New window" KeyboardAcceleratorTextOverride="Ctrl+N" Click="OnNewWindow" />
                         <MenuFlyoutItem Text="New private window" KeyboardAcceleratorTextOverride="Ctrl+Shift+N" Click="OnNewPrivateWindow" />
+                        <MenuFlyoutItem x:Name="SplitMenuItem" Text="Split view" KeyboardAcceleratorTextOverride="Ctrl+Shift+E" Click="OnToggleSplit" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem Text="History" KeyboardAcceleratorTextOverride="Ctrl+H" Click="OnOpenHistory" />
                         <MenuFlyoutItem Text="Bookmarks" KeyboardAcceleratorTextOverride="Ctrl+Shift+O" Click="OnOpenBookmarks" />
                         <MenuFlyoutItem Text="Downloads" KeyboardAcceleratorTextOverride="Ctrl+J" Click="OnOpenDownloadsLibrary" />
                         <MenuFlyoutItem Text="Add to reading list" Click="OnAddToReadingList" />
+                        <MenuFlyoutItem x:Name="AiSummariseItem" Text="Summarise this page (AI)" Click="OnAiSummarise" Visibility="Collapsed" />
+                        <MenuFlyoutItem x:Name="AiAskItem" Text="Ask about this page (AI)…" Click="OnAiAsk" Visibility="Collapsed" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem Text="Copy link" Click="OnCopyLink" />
                         <MenuFlyoutItem Text="Share…" Click="OnShare" />
@@ -199,9 +202,15 @@
         </StackPanel>
 
         <Grid x:Name="ContentHostGrid" Grid.Row="3" Background="{ThemeResource PocketBackground}">
+            <!-- Split view: one column normally; with two panes, left | divider | right. -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="PaneCol0" Width="*" />
+                <ColumnDefinition x:Name="PaneDivCol" Width="0" />
+                <ColumnDefinition x:Name="PaneCol2" Width="0" />
+            </Grid.ColumnDefinitions>
             <!-- New-tab page (FR-08), shown while the selected tab has no address. -->
             <ScrollViewer x:Name="NewTabPage" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
-                <StackPanel Width="640" Margin="24,64,24,24" Spacing="20" HorizontalAlignment="Center">
+                <StackPanel MaxWidth="640" Margin="24,64,24,24" Spacing="20" HorizontalAlignment="Stretch">
                     <Border HorizontalAlignment="Center" Padding="14,6" CornerRadius="16" Background="{ThemeResource PocketContainer}">
                         <TextBlock x:Name="Greeting" Text="Good day" Foreground="{ThemeResource PocketOnContainer}" FontWeight="SemiBold" />
                     </Border>
@@ -278,7 +287,7 @@
             </Border>
 
             <!-- "Download this video" (needs Internet Download Manager): shown when the page loaded a whole video or audio file. -->
-            <Border x:Name="MediaBar" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,56,24,0"
+            <Border x:Name="MediaBar" Grid.ColumnSpan="3" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,56,24,0"
                     Padding="6,4" CornerRadius="20" Background="{ThemeResource PocketSurface}"
                     BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
                 <StackPanel Orientation="Horizontal" Spacing="2">
@@ -296,7 +305,7 @@
             </Border>
 
             <!-- Find on page (FR-21): a Pocket bar with a match count, over the top right of the page. -->
-            <Border x:Name="FindBar" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,24,0"
+            <Border x:Name="FindBar" Grid.ColumnSpan="3" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,24,0"
                     Padding="10,6" CornerRadius="20" Background="{ThemeResource PocketSurface}"
                     BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
                 <StackPanel Orientation="Horizontal" Spacing="4">
@@ -316,8 +325,73 @@
                 </StackPanel>
             </Border>
 
-            <InfoBar x:Name="Note" IsOpen="False" Severity="Informational" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+            <InfoBar x:Name="Note" Grid.ColumnSpan="3" IsOpen="False" Severity="Informational" VerticalAlignment="Bottom" HorizontalAlignment="Center"
                      Margin="16" MaxWidth="560" IsClosable="True" />
+
+            <!-- AI (FR-36): a panel down the right edge with the answer, what was sent, and a reminder that a machine wrote it. -->
+            <Border x:Name="AiPanel" Grid.ColumnSpan="3" Visibility="Collapsed" HorizontalAlignment="Right" Width="400"
+                    Background="{ThemeResource PocketSurface}" BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1,0,0,0">
+                <Grid Padding="18,14" RowSpacing="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="AiTitle" Foreground="{ThemeResource PocketPrimary}" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="AiSends" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Style="{StaticResource NavButton}" VerticalAlignment="Top" Click="OnAiClose"
+                                ToolTipService.ToolTip="Close" AutomationProperties.Name="Close the AI panel">
+                            <FontIcon Glyph="&#xE711;" FontSize="14" />
+                        </Button>
+                    </Grid>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="12">
+                            <StackPanel x:Name="AiBusy" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
+                                <ProgressRing IsActive="True" Width="20" Height="20" />
+                                <TextBlock Text="Asking OpenAI…" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock x:Name="AiResult" IsTextSelectionEnabled="True" TextWrapping="Wrap" LineHeight="22" />
+                            <TextBlock x:Name="AiError" TextWrapping="Wrap" Foreground="{ThemeResource PocketPrimary}" Visibility="Collapsed" />
+                        </StackPanel>
+                    </ScrollViewer>
+                    <StackPanel Grid.Row="2" Spacing="8">
+                        <TextBlock x:Name="AiNote" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="AiCopy" Content="Copy" Click="OnAiCopy" Visibility="Collapsed" />
+                            <Button x:Name="AiRetry" Content="Try again" Click="OnAiRetry" Visibility="Collapsed" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Split view: what a side that isn't showing a web page says, the divider, and a ring around the side in use. -->
+            <Border x:Name="LeftPaneNote" Grid.Column="0" Visibility="Collapsed" Background="{ThemeResource PocketBackground}" Tag="L" Tapped="OnPaneNoteTapped">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6" Margin="24">
+                    <TextBlock x:Name="LeftPaneTitle" FontWeight="SemiBold" TextAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360" />
+                    <TextBlock Text="Click to use this side" Foreground="{ThemeResource PocketMuted}" TextAlignment="Center" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="RightPaneNote" Grid.Column="2" Visibility="Collapsed" Background="{ThemeResource PocketBackground}" Tag="R" Tapped="OnPaneNoteTapped">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6" Margin="24">
+                    <TextBlock x:Name="RightPaneTitle" FontWeight="SemiBold" TextAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360" />
+                    <TextBlock Text="Click to use this side" Foreground="{ThemeResource PocketMuted}" TextAlignment="Center" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="SplitDivider" Grid.Column="1" Visibility="Collapsed" Background="{ThemeResource PocketOutline}"
+                    ToolTipService.ToolTip="Drag to resize; double-click for equal sides"
+                    PointerPressed="OnDividerPressed" PointerMoved="OnDividerMoved" PointerReleased="OnDividerReleased"
+                    PointerCanceled="OnDividerReleased" DoubleTapped="OnDividerDoubleTapped">
+                <Border Width="3" Height="44" CornerRadius="2" Background="{ThemeResource PocketMuted}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+            </Border>
+            <Border x:Name="PaneRing" Grid.Column="0" Visibility="Collapsed" BorderBrush="{ThemeResource PocketPrimary}"
+                    BorderThickness="2" IsHitTestVisible="False" />
         </Grid>
 
         <!-- App lock (FR-37): covers everything, tabs included, until the PIN or Windows Hello is given. -->

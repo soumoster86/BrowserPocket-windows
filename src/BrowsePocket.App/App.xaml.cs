@@ -56,6 +56,11 @@ public partial class App : Application
         _started = true;
         _missingRuntime = null;
         Engine.Start();
+        Appearance.Apply();
+        Engine.SettingsChanged += () =>
+        {
+            if (Appearance.Apply()) RefreshAppearance();
+        };
         LockService.Start();
         StartTabJanitor();
         _ = JumpListService.UpdateAsync();
@@ -236,6 +241,12 @@ public partial class App : Application
     {
         var status = new MemoryStatus { Length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<MemoryStatus>() };
         return GlobalMemoryStatusEx(ref status) ? (int)status.MemoryLoad : 0;
+    }
+
+    /// <summary>The accent changed: every open window re-reads its colours.</summary>
+    public void RefreshAppearance()
+    {
+        foreach (var window in _windows.ToList()) window.RefreshAppearance();
     }
 
     /// <summary>Runs work on the UI thread from any other thread.</summary>

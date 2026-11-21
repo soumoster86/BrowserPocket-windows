@@ -103,6 +103,17 @@ Built and checked in the running app:
   file or a stream playlist; and Settings can send every download to IDM. IDM is called through its own COM interface
   (`ICIDMLinkTransmitter`) with the page's cookies and address, and shows its usual "Download File Info" window.
   Pieces of adaptive streams (YouTube chunks, `.ts`/`.m4s` segments) are deliberately not offered.
+- Accent colour (Settings › Appearance): 11 presets, "Windows accent" (follows Windows) and a custom colour picker.
+  Every surface, container and text colour is derived from the accent for light and dark, and checked for readable
+  contrast; the original Rose is kept exactly. It changes live in every open window and is part of a backup.
+- Split view (menu, Ctrl+Shift+E, right-click a link or a tab): two tabs side by side in one window. The side you
+  last clicked is the one the address bar acts on (marked with a ring); a draggable divider resizes the sides
+  (double-click for equal). Choosing a tab outside the pair, or closing one, ends the split. Not saved between runs.
+- AI (FR-36), with your own OpenAI key: "Summarise this page", "Ask about this page…" (menu) and "Explain with AI"
+  for selected text (right-click). A port of the Android client and prompts. The key is encrypted with DPAPI in its
+  own file (`ai.json`, never in a backup); a notice says what is sent, once; page text is marked as untrusted data;
+  redirects are never followed; nothing is offered in private windows. An answer appears in a side panel with
+  "Written by AI. Check it before relying on it."
 - Reader view with Day, Sepia and Night, text size and serif, scripts off.
 - Settings: theme, search engine and custom engines, privacy switches, SmartScreen, clear on exit, site settings, downloads, reader, default browser, backup and restore, About.
 - Memory (NFR-06): hidden tabs are suspended after 5 minutes and discarded after 30, and all at
@@ -197,6 +208,12 @@ Not verified yet:
 - IDM: the bar and the "send all downloads" switch were tried against a local test server (IDM took the file, with the
   page's cookie); the right-click "Download with IDM" entries, the multi-file chooser and real video sites weren't.
   Sites that stream in pieces or through `blob:` addresses (YouTube and most TV sites) can't be caught this way.
+- AI was tried only against a local stand-in for the OpenAI API (summarise, the consent notice, the Settings card and
+  "Test key"); no real key or real OpenAI reply, "Ask" and "Explain" haven't been run, and the Android and Windows
+  default model (`gpt-6-luna`) comes from the Android app and wasn't checked.
+- Split view: opening a link into it from the right-click menu, dragging the divider, and a tab with an error page
+  on the inactive side weren't exercised; the divider has no resize cursor.
+- Accent colour: "Windows accent" following a change in Windows' own settings while the app runs wasn't tried.
 - The look-alike list is short and fixed (it can miss a brand, and may flag a real site close to a brand's name).
 - Pop-ups opened by a real mouse click haven't been tried.
 - Tab drag-and-drop (tear-off and moving between windows) and the hover preview weren't confirmed
@@ -208,7 +225,7 @@ Not verified yet:
 Known gaps:
 
 - The MSIX is about 96 MB, because it bundles .NET and the Windows App SDK untrimmed. Trimming and a framework-dependent Windows App SDK build are needed to approach the design's 40 MB.
-- No AI, first-run intro, tab groups or extensions yet. No drag-and-drop of a link or tab onto the bookmarks bar.
+- No first-run intro, tab groups or extensions yet. No drag-and-drop of a link or tab onto the bookmarks bar.
 - Zoom is the CSS `zoom` property, not Chromium's browser zoom (see Status), and a zoom change applies to the
   tab where it was made; other tabs on the same site pick it up when they next load.
 - An offline copy keeps whatever the page looked like when it was saved, including its zoom.

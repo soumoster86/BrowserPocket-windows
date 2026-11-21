@@ -32,7 +32,7 @@ public sealed class BrowserData : IDisposable
     public static readonly IReadOnlySet<string> BackedUpPreferences = new HashSet<string>
     {
         "searchEngineId", "searchSuggestions", "blocking", "block3pCookies", "hideCookieBanners", "httpsOnly", "safeBrowsing", "gpc", "theme",
-        "readerTheme", "readerFontSize", "readerSerif", "win.bookmarksBar", "win.lookalike",
+        "readerTheme", "readerFontSize", "readerSerif", "win.bookmarksBar", "win.lookalike", "win.accent",
     };
 
     /// <summary>The most an offline copy may take: a page larger than this is saved to the list without a copy.</summary>
@@ -249,6 +249,7 @@ public sealed class BrowserData : IDisposable
         ["readerSerif"] = new("boolean", Bool(s.ReaderSerif)),
         ["win.bookmarksBar"] = new("string", s.BookmarksBar),
         ["win.lookalike"] = new("boolean", Bool(s.LookalikeWarnings)),
+        ["win.accent"] = new("string", s.AccentColor),
     };
 
     /// <summary>Applies the preferences BrowsePocket knows; anything else (phone-only, newer) is ignored.</summary>
@@ -275,6 +276,7 @@ public sealed class BrowserData : IDisposable
             ReaderSerif = B("readerSerif", s.ReaderSerif),
             BookmarksBar = S("win.bookmarksBar", s.BookmarksBar) is var bar && bar is "NEWTAB" or "ALWAYS" or "NEVER" ? bar : s.BookmarksBar,
             LookalikeWarnings = B("win.lookalike", s.LookalikeWarnings),
+            AccentColor = BrowsePocket.Ui.Accents.Normalize(S("win.accent", s.AccentColor)),
         };
     }
 

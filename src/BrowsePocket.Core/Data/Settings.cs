@@ -29,6 +29,9 @@ public sealed record Settings
     /// <summary>Let WebView2 offer to save passwords (FR-42). Off by default: it is a built-in password store.</summary>
     public bool SavePasswords { get; init; }
     public string Theme { get; init; } = "SYSTEM";
+
+    /// <summary>The accent colour: a preset key, "WINDOWS", or "#RRGGBB" (see <c>Accents</c>).</summary>
+    public string AccentColor { get; init; } = "ROSE";
     /// <summary>Day, Sepia, Night or Auto (follows the app theme).</summary>
     public string ReaderTheme { get; init; } = "Auto";
     public int ReaderFontSize { get; init; } = 20;

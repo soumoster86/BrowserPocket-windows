@@ -154,6 +154,7 @@ public sealed class BrowserTab
         var view = new WebView2 { Visibility = Visibility.Collapsed };
         // Behind the window's own overlays (new-tab page, reader, error panel).
         host.Children.Insert(0, view);
+        Grid.SetColumn(view, PaneColumn);
         _view = view;
         var environment = await Engine.Environment;
         var options = environment.CreateCoreWebView2ControllerOptions();
@@ -422,6 +423,7 @@ public sealed class BrowserTab
         {
             Add("Open link in new tab", () => _owner.OpenTab(link, select: true, opener: this));
             Add("Open link in private window", () => App.Current!.OpenWindow(true, [link]));
+            Add("Open link in split view", () => _owner.OpenInSplit(link));
         }
 
         var selection = target.HasSelection ? target.SelectionText?.Trim() : null;
@@ -456,6 +458,15 @@ public sealed class BrowserTab
             if (idmUrl != null) Add(idmLabel, () => _ = SendToIdmAsync(idmUrl));
         }
 
+        // AI (never in a private window; only once a key is saved): explain a selection, or summarise the page.
+        if (_owner.AiAvailable && Urls.IsWeb(core.Source))
+        {
+            if (!string.IsNullOrEmpty(selection) && selection.Length <= 2_000 * 3)
+                Add("Explain with AI", () => _ = _owner.ExplainAsync(selection, Title));
+            else if (target.Kind == CoreWebView2ContextMenuTargetKind.Page && link == null)
+                Add("Summarise this page with AI", () => _ = _owner.SummarisePageAsync());
+        }
+
         if (custom.Count == 0) return;
         // WebView2 offers "Open link in new window" itself; ours open a tab or a private window instead.
         for (var i = items.Count - 1; i >= 0; i--)
@@ -466,6 +477,22 @@ public sealed class BrowserTab
         var at = 0;
         foreach (var item in custom) items.Insert(at++, item);
         items.Insert(at, environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+    }
+
+    /// <summary>The visible text of the page (at most 200,000 characters), for the AI actions.</summary>
+    public async Task<string> PageTextAsync()
+    {
+        if (Core is not { } core || Page != InternalPage.None) throw new BrowsePocket.Ai.AiException("Open a web page first.");
+        try
+        {
+            var json = await core.ExecuteScriptAsync("(document.body ? document.body.innerText : '').slice(0, 200000)");
+            return JsonSerializer.Deserialize<string>(json) ?? "";
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or JsonException or ArgumentException)
+        {
+            Engine.Log($"Page text not read: {e.Message}");
+            throw new BrowsePocket.Ai.AiException("BrowsePocket couldn't read this page. Reload it and try again.");
+        }
     }
 
     // ---- Internet Download Manager -------------------------------------------------------------
@@ -567,6 +594,8 @@ public sealed class BrowserTab
         if (body == "act")
         {
             _lastInput = System.Environment.TickCount64;
+            // In split view, clicking into a side makes it the one the address bar and shortcuts act on.
+            _owner.OnPageActivity(this);
             return;
         }
         if (topLevel && body is "zoom:in" or "zoom:out") _owner.ZoomStep(body == "zoom:in" ? 1 : -1);
@@ -1070,6 +1099,15 @@ public sealed class BrowserTab
     }
 
     public void Focus() => _view?.Focus(FocusState.Programmatic);
+
+    /// <summary>The window's grid column this tab's page sits in: 0 normally; 0 or 2 (left or right) in split view.</summary>
+    public int PaneColumn { get; private set; }
+
+    public void SetPane(int column)
+    {
+        PaneColumn = column;
+        if (_view != null) Grid.SetColumn(_view, column);
+    }
 
     public void Close(Grid host)
     {

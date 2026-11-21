@@ -174,6 +174,19 @@ public sealed partial class BrowserWindow : Window
 
     private bool IsDark => Root.ActualTheme == ElementTheme.Dark;
 
+    /// <summary>
+    /// The accent changed: the theme dictionaries hold new colours, and a window only re-reads its theme
+    /// resources when its theme changes, so flip to the other theme and straight back.
+    /// </summary>
+    public void RefreshAppearance()
+    {
+        var wanted = Root.RequestedTheme;
+        Root.RequestedTheme = IsDark ? ElementTheme.Light : ElementTheme.Dark;
+        Root.RequestedTheme = wanted;
+        _barSignature = null; // the bookmarks bar draws some colours itself
+        UpdateToolbar();
+    }
+
     /// <summary>A Pocket colour for this window's theme (private windows are dark whatever the app theme is).</summary>
     public Microsoft.UI.Xaml.Media.Brush ThemeBrush(string key) =>
         (Microsoft.UI.Xaml.Media.Brush)((ResourceDictionary)Application.Current.Resources.ThemeDictionaries[IsDark ? "Dark" : "Light"])[key];
@@ -214,7 +227,7 @@ public sealed partial class BrowserWindow : Window
         var minimized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
         foreach (var tab in _tabs.ToList())
         {
-            var visible = tab == _current && !minimized;
+            var visible = (tab == _current || InSplit(tab)) && !minimized;
             var snapshot = tab.Snapshot(visible);
             snapshot = snapshot with { HiddenFor = TimeSpan.FromTicks((long)(snapshot.HiddenFor.Ticks * timeScale)) };
             switch (TabLifecycle.Decide(snapshot, lowMemory))
@@ -315,7 +328,8 @@ public sealed partial class BrowserWindow : Window
         }
         Add("Reload", () => { if (tab == _current) tab.ReloadOrStop(); else { Tabs.SelectedItem = tab.Item; tab.ReloadOrStop(); } }, () => Urls.IsWeb(tab.Url));
         Add("Duplicate tab", () => OpenTab(tab.Url.Length > 0 ? tab.Url : null, select: true, opener: tab, title: tab.Title), () => Urls.IsWeb(tab.Url));
-        Add("Move tab to new window", () => MoveToNewWindow(tab), () => _tabs.Count > 1);
+        Add("Open in split view", () => SplitWith(tab), () => _current != null && tab != _current && !IsSplit);
+        Add("Move tab to new window", () => { if (InSplit(tab)) ExitSplit(); MoveToNewWindow(tab); }, () => _tabs.Count > 1);
         menu.Items.Add(new MenuFlyoutSeparator());
         Add("Close other tabs", () => { foreach (var other in _tabs.Where(t => t != tab).ToList()) CloseTab(other); }, () => _tabs.Count > 1);
         Add("Close tab", () => CloseTab(tab));
@@ -379,6 +393,7 @@ public sealed partial class BrowserWindow : Window
     {
         var index = _tabs.IndexOf(tab);
         if (index < 0) return;
+        if (InSplit(tab)) ExitSplit();
         if (!IsPrivate && Urls.IsWeb(tab.Url)) _closed.Push((tab.Url, tab.Title));
         tab.Changed -= OnTabChanged;
         if (tab == _current) CloseReader();
@@ -405,14 +420,19 @@ public sealed partial class BrowserWindow : Window
         if (tab == null) return;
         CloseFind();
         CloseReader();
+        CloseAiPanel(); // an answer belongs to the page it was asked about
         LeaveOmnibox();
         var leaving = _current;
         _current = tab;
+        // Choosing a tab outside the two panes ends the split view.
+        var splitEnds = IsSplit && !InSplit(tab);
         // A picture of the page we are leaving, for its hover preview (kept in memory only). It
         // stays visible until the picture is taken; the new tab is shown after.
-        if (leaving != null && leaving != tab && leaving.Page == InternalPage.None && leaving.State == TabState.Live) await leaving.CaptureThumbnailAsync();
+        if (leaving != null && leaving != tab && leaving.Page == InternalPage.None && leaving.State == TabState.Live && (splitEnds || !InSplit(leaving))) await leaving.CaptureThumbnailAsync();
         if (_current != tab) return; // Another tab was chosen meanwhile; its own handler takes over.
-        if (leaving != null && leaving != tab) leaving.Show(false);
+        if (splitEnds) ExitSplit();
+        else if (leaving != null && leaving != tab && !InSplit(leaving)) leaving.Show(false);
+        ApplySplitLayout();
         UpdateToolbar();
         if (tab.Page == InternalPage.None && tab.Url.Length > 0)
         {
@@ -428,6 +448,7 @@ public sealed partial class BrowserWindow : Window
             LoadTopSites();
             HomeSearch.Focus(FocusState.Programmatic);
         }
+        await ShowSplitPartnerAsync(tab);
         SaveSession();
     }
 
@@ -580,6 +601,9 @@ public sealed partial class BrowserWindow : Window
             // The warning leads to safety first: the real site is the main button, going back the second.
             ErrorBack.Visibility = tab.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
         }
+        var aiHere = web && AiAvailable;
+        AiSummariseItem.Visibility = aiHere ? Visibility.Visible : Visibility.Collapsed;
+        AiAskItem.Visibility = aiHere ? Visibility.Visible : Visibility.Collapsed;
         var finds = web && imitation == null && !tab.MediaBarDismissed && Engine.Settings.IdmMediaBar && IdmService.Available
             ? tab.MediaFinds : [];
         MediaBar.Visibility = finds.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1369,6 +1393,7 @@ public sealed partial class BrowserWindow : Window
         Add(ctrl, VirtualKey.T, NewTab);
         Add(ctrl, VirtualKey.N, () => App.Current!.OpenWindow(false, []));
         Add(ctrlShift, VirtualKey.N, () => App.Current!.OpenWindow(true, []));
+        Add(ctrlShift, VirtualKey.E, ToggleSplit);
         Add(ctrl, VirtualKey.W, () => { if (_current != null) CloseTab(_current); });
         Add(ctrl, VirtualKey.F4, () => { if (_current != null) CloseTab(_current); });
         Add(ctrlShift, VirtualKey.T, ReopenClosedTab);

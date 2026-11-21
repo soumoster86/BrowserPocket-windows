@@ -1,5 +1,6 @@
 using BrowsePocket.Browser;
 using BrowsePocket.Data;
+using BrowsePocket.Ui;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -29,6 +30,8 @@ public sealed partial class SettingsPage : UserControl
         {
             var s = Engine.Settings;
             ThemeChoice.SelectedIndex = s.Theme switch { "LIGHT" => 1, "DARK" => 2, _ => 0 };
+            FillAccents(s.AccentColor);
+            FillAi();
             AppLockToggle.IsOn = s.AppLock && LockService.HasPin;
             LockOptions.Visibility = AppLockToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
             LockMethodChoice.SelectedIndex = s.LockMethod == "PIN" ? 1 : 0;
@@ -172,6 +175,131 @@ public sealed partial class SettingsPage : UserControl
     }
 
     // ---- Handlers ------------------------------------------------------------------------------
+
+    // ---- AI -----------------------------------------------------------------------------------------
+
+    private void FillAi()
+    {
+        var ai = Engine.Ai;
+        AiStatus.Text = ai.HasKey ? $"On · Key saved, ending {ai.KeyEnding} · {ai.Model}" : "Off · Add an OpenAI key to turn on";
+        AiKeyBox.Password = "";
+        AiKeyBox.PlaceholderText = ai.HasKey ? $"Saved, ending {ai.KeyEnding}. Type a new key to replace it." : "sk-…";
+        AiModelBox.Text = ai.Model;
+        AiRemoveButton.Visibility = ai.HasKey ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SayAi(string text)
+    {
+        AiMessage.Text = text;
+        AiMessage.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnAiSave(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Engine.Ai.Save(AiKeyBox.Password, AiModelBox.Text);
+            FillAi();
+            SayAi(Engine.Ai.HasKey ? "Saved." : "Add a key to turn AI on.");
+            Engine.NotifySettingsChanged();
+        }
+        catch (BrowsePocket.Ai.AiException ex)
+        {
+            SayAi(ex.Message);
+        }
+    }
+
+    private async void OnAiTest(object sender, RoutedEventArgs e)
+    {
+        AiTestButton.IsEnabled = false;
+        AiTesting.IsActive = true;
+        AiTesting.Visibility = Visibility.Visible;
+        try
+        {
+            SayAi(await Engine.Ai.TestAsync(AiKeyBox.Password, AiModelBox.Text));
+        }
+        catch (BrowsePocket.Ai.AiException ex)
+        {
+            SayAi(ex.Message);
+        }
+        finally
+        {
+            AiTesting.IsActive = false;
+            AiTesting.Visibility = Visibility.Collapsed;
+            AiTestButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnAiRemove(object sender, RoutedEventArgs e)
+    {
+        if (Owner != null && !await Owner.ConfirmAsync("Remove the OpenAI key?", "AI actions disappear until you add a key again. Your OpenAI account isn't changed.", "Remove", "Keep it")) return;
+        Engine.Ai.Remove();
+        FillAi();
+        SayAi("Removed.");
+        Engine.NotifySettingsChanged();
+    }
+
+    // ---- Accent colour --------------------------------------------------------------------------
+
+    private const string CustomTile = "CUSTOM";
+
+    /// <summary>One round swatch per accent, then "Windows accent" and "Custom…"; a tick marks the chosen one.</summary>
+    private void FillAccents(string choice)
+    {
+        var current = Accents.Normalize(choice);
+        var dark = ActualTheme == ElementTheme.Dark;
+        AccentGrid.Items.Clear();
+        foreach (var preset in Accents.Presets) AccentGrid.Items.Add(Swatch(preset.Key, preset.Name, Accents.Build(preset.Key, dark).Primary, current == preset.Key, null));
+        AccentGrid.Items.Add(Swatch(Accents.Windows, "Windows accent", Appearance.WindowsAccent(), current == Accents.Windows, "\uE770"));
+        var customChosen = current.StartsWith('#');
+        var customColour = customChosen ? Accents.Build(current, dark).Primary : new Rgb(128, 128, 128);
+        AccentGrid.Items.Add(Swatch(CustomTile, "Custom colour…", customColour, customChosen, "\uE790"));
+        AccentName.Text = Accents.NameOf(current);
+    }
+
+    private static UIElement Swatch(string key, string name, Rgb colour, bool chosen, string? glyph)
+    {
+        var brush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, colour.R, colour.G, colour.B));
+        var tile = new Grid { Width = 40, Height = 40, Tag = key };
+        tile.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 30, Height = 30, Fill = brush });
+        // The mark takes whichever of black and white reads better on the swatch.
+        var mark = Accents.Contrast(colour, new Rgb(255, 255, 255)) >= Accents.Contrast(colour, new Rgb(0, 0, 0)) ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+        var markBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(mark);
+        if (chosen) tile.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 15, Foreground = markBrush });
+        else if (glyph != null) tile.Children.Add(new FontIcon { Glyph = glyph, FontSize = 14, Foreground = markBrush });
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, chosen ? name + ", selected" : name);
+        ToolTipService.SetToolTip(tile, name);
+        return tile;
+    }
+
+    private async void OnAccentClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not FrameworkElement { Tag: string key }) return;
+        if (key == CustomTile)
+        {
+            var picked = await PickCustomAccentAsync();
+            if (picked == null) return;
+            key = picked;
+        }
+        Engine.UpdateSettings(s => s with { AccentColor = key });
+        FillAccents(key);
+    }
+
+    /// <summary>A colour picker in a dialog; returns "#RRGGBB", or null when cancelled.</summary>
+    private async Task<string?> PickCustomAccentAsync()
+    {
+        if (Owner == null) return null;
+        var current = Accents.Normalize(Engine.Settings.AccentColor);
+        var start = Accents.TryParseHex(current, out var rgb) ? rgb : Accents.Build(current, ActualTheme == ElementTheme.Dark, Appearance.WindowsAccent()).Primary;
+        var picker = new ColorPicker
+        {
+            Color = Windows.UI.Color.FromArgb(255, start.R, start.G, start.B),
+            IsAlphaEnabled = false, IsHexInputVisible = true, IsMoreButtonVisible = false, IsColorChannelTextInputVisible = false,
+        };
+        var dialog = new ContentDialog { Title = "Custom accent color", Content = picker, PrimaryButtonText = "Use this color", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary };
+        if (await Owner.ShowDialogAsync(dialog) != ContentDialogResult.Primary) return null;
+        return new Rgb(picker.Color.R, picker.Color.G, picker.Color.B).Hex;
+    }
 
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
     {

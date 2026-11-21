@@ -48,6 +48,22 @@ public static class Engine
 
     public static DownloadCenter Downloads { get; } = new();
 
+    private static BrowsePocket.Ai.AiAccount? _ai;
+
+    /// <summary>The person's own OpenAI key and the calls made with it (FR-36); off until a key is saved.</summary>
+    public static BrowsePocket.Ai.AiAccount Ai => _ai ??= new BrowsePocket.Ai.AiAccount(
+        new JsonStore<BrowsePocket.Ai.AiSettings>(Path.Combine(DataDirectory, "ai.json")), new DpapiProtector(),
+        new BrowsePocket.Ai.OpenAiClient(BrowsePocket.Ai.OpenAiClient.CreateHttpClient(), AiBaseUrl()));
+
+    private static string AiBaseUrl()
+    {
+#if DEBUG
+        // Debug builds can talk to a local test server instead of OpenAI (BP_AI_BASE_URL), so tests never use a real key.
+        if (System.Environment.GetEnvironmentVariable("BP_AI_BASE_URL") is { Length: > 0 } custom) return custom.TrimEnd('/');
+#endif
+        return BrowsePocket.Ai.OpenAiClient.BaseUrl;
+    }
+
     /// <summary>The normal profile, once a tab has created it: for clearing browsing data from Settings.</summary>
     public static CoreWebView2Profile? NormalProfile { get; set; }
 
@@ -71,6 +87,10 @@ public static class Engine
     public static void Start()
     {
         Settings = SettingsStore.Load();
+#if DEBUG
+        // Debug builds can seed a throw-away key (BP_AI_TEST_KEY) for tests against a local server.
+        if (System.Environment.GetEnvironmentVariable("BP_AI_TEST_KEY") is { Length: > 0 } testKey) Ai.Save(testKey, "gpt-test");
+#endif
         _ = Environment;
         _ = Data;
         _ = Task.Run(async () =>
@@ -81,6 +101,9 @@ public static class Engine
             Log($"Blocker ready: {Blocker.RuleCount} rules");
         });
     }
+
+    /// <summary>Tells open windows to re-read what depends on settings (for example, the AI menu entries appear once a key is saved).</summary>
+    public static void NotifySettingsChanged() => SettingsChanged?.Invoke();
 
     /// <summary>Changes and saves the settings. Blocking and HTTPS-only apply from the next request or navigation.</summary>
     public static void UpdateSettings(Func<Settings, Settings> change)
