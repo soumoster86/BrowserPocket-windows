@@ -385,7 +385,7 @@ public sealed class BrowserTab
             }
             Error = e.IsSuccess || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled ? Error : _certificateError ?? Describe(e.WebErrorStatus);
             if (e.IsSuccess) RecordVisit(core.Source, core.DocumentTitle);
-            LogLoadStats(e.IsSuccess);
+            LogLoadStats(e.IsSuccess, e.WebErrorStatus);
             Notify();
             if (e.IsSuccess) await CheckReaderableAsync(core);
         };
@@ -854,10 +854,10 @@ public sealed class BrowserTab
     private long _navigationStart;
 
     /// <summary>Writes this page load's request count and handler time to the debug log.</summary>
-    private void LogLoadStats(bool success)
+    private void LogLoadStats(bool success, CoreWebView2WebErrorStatus status = CoreWebView2WebErrorStatus.Unknown)
     {
         var ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        Engine.Log($"Load {(success ? "ok" : "failed")} {Urls.DisplayHost(Url)}: {(System.Diagnostics.Stopwatch.GetTimestamp() - _navigationStart) * ms:N0} ms, " +
+        Engine.Log($"Load {(success ? "ok" : $"failed ({status})")} {Urls.DisplayHost(Url)}: {(System.Diagnostics.Stopwatch.GetTimestamp() - _navigationStart) * ms:N0} ms, " +
             $"{_requests} requests, {Blocked} blocked, handler total {_handlerTicks * ms:N1} ms, max {_maxHandlerTicks * ms:N2} ms, blocking {(BlockingOnHere ? "on" : "off")}");
     }
 
@@ -1264,9 +1264,10 @@ public sealed class BrowserTab
 
     private static string Describe(CoreWebView2WebErrorStatus status) => status switch
     {
-        CoreWebView2WebErrorStatus.HostNameNotResolved => "This site can't be found. Check the address, or your connection.",
-        CoreWebView2WebErrorStatus.Disconnected or CoreWebView2WebErrorStatus.ConnectionAborted => "You're offline, or the connection dropped.",
-        CoreWebView2WebErrorStatus.Timeout => "The site took too long to answer.",
+        CoreWebView2WebErrorStatus.HostNameNotResolved => "This site can't be found. Check the address, or your connection. (HostNameNotResolved)",
+        // The engine's own name for the error is kept in the words, so a report says exactly what happened.
+        CoreWebView2WebErrorStatus.Disconnected or CoreWebView2WebErrorStatus.ConnectionAborted => $"You're offline, or the connection dropped. ({status})",
+        CoreWebView2WebErrorStatus.Timeout => "The site took too long to answer. (Timeout)",
         _ => $"The page didn't load ({status}).",
     };
 
