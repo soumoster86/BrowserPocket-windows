@@ -112,6 +112,37 @@ Built and checked in the running app:
   the web engine already loaded when you visited the site in a normal window, kept on this PC (icons folder,
   `SiteIcons`); nothing is fetched for it, so no icon service learns your sites. A site not visited since keeps its
   letter avatar. Icons are cleared with history.
+- The cursor starts in the address bar: a new tab, a new window, Home and the end of the welcome screens all put it
+  there (it used to go to the new-tab page's own search box).
+- Dark mode for one site (FR-26): the site panel has "Dark mode for this site". WebView2 has no per-site setting, but
+  Chromium's forced dark can be switched on for one tab through the DevTools Protocol (`Emulation.setAutoDarkModeOverride`),
+  so it is applied when a navigation starts, from the site's saved choice, with no reload. A page that already has a
+  dark design keeps it. Remembered per site, and restored after a restart.
+- Tab groups (FR-07): right-click a tab › Add to new group (a name and one of eight colours), Add to group, Remove from
+  group, Rename or recolour, Ungroup, Close this group. `TabView` has no groups, so each member tab is tinted with the
+  colour, the first one in the strip carries the name as a chip and the others a dot, and members are kept side by side.
+  A tab opened from a grouped tab joins its group. Groups belong to a window and are saved with the session. No
+  collapsing of a group, and a private window's groups aren't saved (nothing of one is).
+- Read aloud (FR-23): Menu › Read aloud, or Ctrl+Shift+U. Reads the selected text, else the article (Reader view's
+  extraction, with its title), else the page's own text without its short lines, with a voice installed in Windows
+  (`Windows.Media.SpeechSynthesis`, on this PC; nothing is sent anywhere). The next paragraph is prepared while one plays.
+  A bar over the page shows "n of N" with previous, pause, next, speed and stop. Settings has the voice (automatic picks
+  one that speaks the page's language), the speed and a sample. It stops when the page is left or closed or the app locks.
+- Web notifications as Windows toasts (W-09): a site asks permission like for the camera (per site, remembered, changed
+  from the shield), and the engine's own Edge-branded toast is replaced by BrowsePocket's: the site's title and body
+  (cleaned, length-limited, text only), "from <site>", the site's saved icon when there is one, and a tag so a repeat
+  replaces the toast. Clicking one goes back to the tab, or opens the site when the tab is gone. Never in private windows
+  (the request is refused without a prompt); one switch in Settings › Privacy turns them all off; a site that sends more
+  than five in a minute is held back, with a note.
+- Extensions (W-05), off until Settings › Extensions › "Allow extensions" is turned on and BrowsePocket restarted.
+  WebView2 installs only unpacked folders (not from the Chrome or Edge stores) and draws no toolbar buttons or pop-ups
+  for them, so BrowsePocket adds one from a folder you pick, after showing in plain words what its manifest asks for
+  (every website, native messaging, history…, with a warning for the powerful ones), copies it into its own folder, and
+  lists, switches off and removes extensions in Settings. Background code and the scripts an extension puts in pages
+  work; extensions that need their button or pop-up won't. Not in private windows. The same name can't be added twice.
+- First-run welcome (FR-40): three screens (what BrowsePocket does, theme, accent and address bar position, and Make
+  default) over the window on a fresh install only (no settings file yet), once; Skip is on the first two screens, and
+  About › "Show the welcome tour" plays it again. Updating an existing install doesn't show it.
 - Home button beside Reload (on by default, Alt+Home): the new-tab page in the same tab (Back returns to the page), or
   a web page of your choice. Address bar at the top or the bottom of the window (Settings › Appearance).
 - Settings: a search box that keeps only the cards with matching words (labels, switches, choices, buttons), and every
@@ -275,6 +306,15 @@ Not verified yet:
 - Weather and news were checked against saved real responses (BBC, The Hindu, Open-Meteo) served from a local test
   server: in the environment used for testing, the app process couldn't reach the internet itself (the same code ran
   fine in a plain .NET program), so live requests from the app haven't been seen. Check it on your PC.
+- Cursor in the address bar, per-site dark mode, tab groups, read aloud, web notifications, extensions and the
+  welcome screens were each checked in the Debug build on a test data folder, with local test pages (a plain light page,
+  one with its own dark design, an article, a notification page, a small test extension) and Windows UI Automation.
+  Not checked: that a toast click brings the tab forward (the toast can't be reached from outside; only that Windows
+  accepted it and stored its text), the toast in the installed (packaged) app, a real notification-sending site, an
+  extension from a real source (a password manager, an ad blocker), audio quality and non-English voices in read aloud
+  (progress, pause, next and stop were checked, by reading the bar, not by ear), a screen reader on the new bars
+  (the bars over the page, like the older Find bar, don't appear in Windows UI Automation from outside), and dragging a
+  tab out of a group.
 - Dashboard, themes, Home, settings search and About were checked in the Debug build on a test data folder (with
   seeded counts and the saved weather and news responses); the jump from the dashboard to Privacy settings and the
   narrow-window stacking were checked too. A proxy was not tried against a real proxy server: the switches and the
@@ -293,7 +333,7 @@ Not verified yet:
 Known gaps:
 
 - The MSIX is about 96 MB, because it bundles .NET and the Windows App SDK untrimmed. Trimming and a framework-dependent Windows App SDK build are needed to approach the design's 40 MB.
-- No first-run intro, tab groups or extensions yet. No drag-and-drop of a link or tab onto the bookmarks bar.
+- No drag-and-drop of a link or tab onto the bookmarks bar, no collapsing of tab groups, and no extension toolbar buttons or pop-ups (WebView2 doesn't draw them).
 - Zoom is the CSS `zoom` property, not Chromium's browser zoom (see Status), and a zoom change applies to the
   tab where it was made; other tabs on the same site pick it up when they next load.
 - An offline copy keeps whatever the page looked like when it was saved, including its zoom.

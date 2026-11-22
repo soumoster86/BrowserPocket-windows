@@ -173,6 +173,7 @@
                         <MenuFlyoutItem Text="Print…" KeyboardAcceleratorTextOverride="Ctrl+P" Click="OnPrint" />
                         <MenuFlyoutItem Text="Save page as PDF…" Click="OnSavePdf" />
                         <MenuFlyoutItem Text="Find on page" KeyboardAcceleratorTextOverride="Ctrl+F" Click="OnFind" />
+                        <MenuFlyoutItem x:Name="ReadAloudMenuItem" Text="Read aloud" KeyboardAcceleratorTextOverride="Ctrl+Shift+U" Click="OnReadAloud" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem Text="Clear browsing data…" KeyboardAcceleratorTextOverride="Ctrl+Shift+Del" Click="OnClearData" />
                         <MenuFlyoutItem Text="Settings" KeyboardAcceleratorTextOverride="Ctrl+," Click="OnOpenSettings" />
@@ -513,6 +514,39 @@
                 </StackPanel>
             </Border>
 
+            <!-- Read aloud (FR-23): where it is in the page, and the controls. -->
+            <Border x:Name="ReadAloudBar" Grid.ColumnSpan="3" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"
+                    Padding="12,6" CornerRadius="22" Background="{ThemeResource PocketSurface}"
+                    BorderBrush="{ThemeResource PocketOutline}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <FontIcon Glyph="&#xE767;" FontSize="14" Foreground="{ThemeResource PocketPrimary}" Margin="0,0,6,0" />
+                    <TextBlock x:Name="ReadAloudStatus" VerticalAlignment="Center" MinWidth="150" Margin="0,0,8,0" />
+                    <Button x:Name="ReadAloudPrevious" Style="{StaticResource NavButton}" Click="OnReadAloudPrevious"
+                            ToolTipService.ToolTip="Previous paragraph" AutomationProperties.Name="Previous paragraph">
+                        <FontIcon Glyph="&#xE892;" FontSize="14" />
+                    </Button>
+                    <Button x:Name="ReadAloudPause" Style="{StaticResource NavButton}" Click="OnReadAloudPause"
+                            ToolTipService.ToolTip="Pause" AutomationProperties.Name="Pause reading">
+                        <FontIcon x:Name="ReadAloudPauseIcon" Glyph="&#xE769;" FontSize="14" />
+                    </Button>
+                    <Button x:Name="ReadAloudNext" Style="{StaticResource NavButton}" Click="OnReadAloudNext"
+                            ToolTipService.ToolTip="Next paragraph" AutomationProperties.Name="Next paragraph">
+                        <FontIcon Glyph="&#xE893;" FontSize="14" />
+                    </Button>
+                    <ComboBox x:Name="ReadAloudSpeed" MinWidth="86" SelectionChanged="OnReadAloudSpeed" AutomationProperties.Name="Reading speed">
+                        <x:String>0.75×</x:String>
+                        <x:String>1×</x:String>
+                        <x:String>1.25×</x:String>
+                        <x:String>1.5×</x:String>
+                        <x:String>2×</x:String>
+                    </ComboBox>
+                    <Button x:Name="ReadAloudStop" Style="{StaticResource NavButton}" Click="OnReadAloudStop"
+                            ToolTipService.ToolTip="Stop (Ctrl+Shift+U)" AutomationProperties.Name="Stop reading aloud">
+                        <FontIcon Glyph="&#xE711;" FontSize="14" />
+                    </Button>
+                </StackPanel>
+            </Border>
+
             <InfoBar x:Name="Note" Grid.ColumnSpan="3" IsOpen="False" Severity="Informational" VerticalAlignment="Bottom" HorizontalAlignment="Center"
                      Margin="16" MaxWidth="560" IsClosable="True" />
 
@@ -583,6 +617,8 @@
         </Grid>
 
         <!-- App lock (FR-37): covers everything, tabs included, until the PIN or Windows Hello is given. -->
+        <!-- The first-run welcome (FR-40): over everything but the lock. -->
+        <local:IntroOverlay x:Name="IntroScreen" Grid.RowSpan="5" Visibility="Collapsed" />
         <local:LockOverlay x:Name="LockScreen" Grid.RowSpan="5" Visibility="Collapsed" />
     </Grid>
 </Window>

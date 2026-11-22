@@ -51,6 +51,21 @@ public sealed record Settings
     /// <summary>The web proxy (see <c>ProxySettings</c>); applied when BrowsePocket starts.</summary>
     public BrowsePocket.Browser.ProxySettings Proxy { get; init; } = new();
 
+    /// <summary>Let sites show notifications as Windows toasts (each site still has to be allowed). Windows only.</summary>
+    public bool WebNotifications { get; init; } = true;
+
+    /// <summary>Allow browser extensions (W-05). Off until chosen; the web engine reads it when BrowsePocket starts.</summary>
+    public bool ExtensionsEnabled { get; init; }
+
+    /// <summary>The first-run welcome screens have been seen (or skipped).</summary>
+    public bool IntroSeen { get; init; }
+
+    /// <summary>A Windows voice for read aloud (its id), or empty to pick one that speaks the page's language.</summary>
+    public string ReadAloudVoice { get; init; } = "";
+
+    /// <summary>How fast read aloud speaks: 0.5 to 2.5, 1 is normal.</summary>
+    public double ReadAloudRate { get; init; } = 1.0;
+
     /// <summary>Show the weather on the new-tab page (off until chosen: it asks Open-Meteo about the place below).</summary>
     public bool ShowWeather { get; init; }
 
@@ -131,6 +146,9 @@ public sealed class SessionWindow
 {
     public List<SessionTab> Tabs { get; set; } = [];
     public int Selected { get; set; }
+
+    /// <summary>The window's tab groups (FR-07); a tab names its group by Id.</summary>
+    public List<BrowsePocket.Browser.TabGroup> Groups { get; set; } = [];
 }
 
-public sealed record SessionTab(string Url, string Title);
+public sealed record SessionTab(string Url, string Title, string? Group = null);

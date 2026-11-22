@@ -56,6 +56,7 @@ public partial class App : Application
         _started = true;
         _missingRuntime = null;
         Engine.Start();
+        WebToasts.Register();
         Appearance.Apply();
         Engine.SettingsChanged += () =>
         {
@@ -75,7 +76,8 @@ public partial class App : Application
         }
         BrowserWindow? last = null;
         foreach (var saved in session.Windows)
-            last = OpenWindow(isPrivate: false, saved.Tabs.Select(t => t.Url).ToList(), saved.Selected, saved.Tabs.Select(t => t.Title).ToList());
+            last = OpenWindow(isPrivate: false, saved.Tabs.Select(t => t.Url).ToList(), saved.Selected, saved.Tabs.Select(t => t.Title).ToList(),
+                saved.Groups, saved.Tabs.Select(t => t.Group).ToList());
         if (url != null) last?.OpenTab(url, select: true);
         RunAction(action, last, freshWindow: false);
     }
@@ -95,6 +97,15 @@ public partial class App : Application
                 window?.OpenTab(null, select: true);
                 break;
         }
+    }
+
+    /// <summary>Opens a page in the window used last (a new one when none is open): where a clicked toast goes when its tab is gone.</summary>
+    internal void OpenLinkInLastWindow(string url)
+    {
+        var existing = _lastActive ?? _windows.LastOrDefault(w => !w.IsPrivate);
+        var window = existing ?? OpenWindow(false, []);
+        window.OpenTab(url, select: true);
+        window.Activate();
     }
 
     /// <summary>A second launch handed its activation over: open its link in the window used last.</summary>
@@ -158,9 +169,10 @@ public partial class App : Application
         return parts;
     }
 
-    public BrowserWindow OpenWindow(bool isPrivate, IReadOnlyList<string> urls, int selected = 0, IReadOnlyList<string>? titles = null)
+    public BrowserWindow OpenWindow(bool isPrivate, IReadOnlyList<string> urls, int selected = 0, IReadOnlyList<string>? titles = null,
+        IReadOnlyList<BrowsePocket.Browser.TabGroup>? groups = null, IReadOnlyList<string?>? tabGroups = null)
     {
-        var window = new BrowserWindow(isPrivate, urls, selected, titles);
+        var window = new BrowserWindow(isPrivate, urls, selected, titles, groups, tabGroups);
         _windows.Add(window);
         window.Activated += (_, e) =>
         {

@@ -35,6 +35,9 @@ public static class Engine
 
     public static Settings Settings { get; private set; } = new();
 
+    /// <summary>True on a fresh install (no settings file yet) until the first window has shown the welcome screens.</summary>
+    public static bool ShowIntro { get; set; }
+
     private static BrowserData? _data;
 
     /// <summary>History, bookmarks, the reading list, site settings and downloads.</summary>
@@ -66,6 +69,9 @@ public static class Engine
 
     /// <summary>Blocked ads and trackers, counted for the new-tab privacy dashboard (never from private windows).</summary>
     public static BrowsePocket.Blocking.PrivacyStats Stats { get; } = new(Path.Combine(DataDirectory, "privacy-stats.json"));
+
+    /// <summary>Whether the engine started with extensions allowed; a different saved choice needs a restart.</summary>
+    public static bool StartedExtensions { get; private set; }
 
     /// <summary>The proxy the engine started with; a different saved one needs a restart.</summary>
     public static ProxySettings StartedProxy { get; private set; } = new();
@@ -113,8 +119,12 @@ public static class Engine
 
     public static void Start()
     {
+        // A fresh install has no settings file; an update of an existing one never shows the welcome screens (they can be replayed from About).
+        ShowIntro = !File.Exists(Path.Combine(DataDirectory, "settings.json"));
         Settings = SettingsStore.Load();
+        if (Settings.IntroSeen) ShowIntro = false;
         StartedProxy = Settings.Proxy.Normalized();
+        StartedExtensions = Settings.ExtensionsEnabled;
         // BrowsePocket's own requests follow the proxy choice too; null keeps Windows' proxy settings.
         if (StartedProxy.CreateWebProxy() is { } proxy) HttpClient.DefaultProxy = proxy;
         Stats.Prune(DateOnly.FromDateTime(DateTime.Now));
@@ -170,7 +180,7 @@ public static class Engine
         {
             // Off by default (design doc 8.3), but enabled so the user can switch it on without a restart.
             EnableTrackingPrevention = true,
-            AreBrowserExtensionsEnabled = false,
+            AreBrowserExtensionsEnabled = StartedExtensions,
             // The proxy (Settings › Proxy) is read by the engine at start; an empty list keeps Windows' proxy settings.
             AdditionalBrowserArguments = string.Join(' ', StartedProxy.EngineArguments()),
         };

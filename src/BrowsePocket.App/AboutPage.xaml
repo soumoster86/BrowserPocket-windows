@@ -67,6 +67,12 @@
                 <TextBlock x:Name="UpdateNote" Style="{StaticResource Hint}" />
             </StackPanel>
 
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="Welcome tour" Style="{StaticResource CardTitle}" />
+                <TextBlock Text="The three welcome screens shown when BrowsePocket is first installed: what it does, your look, and making it your default browser." Style="{StaticResource Hint}" />
+                <Button Content="Show the welcome tour" Click="OnShowIntro" />
+            </StackPanel>
+
             <!-- What protects you -->
             <StackPanel Style="{StaticResource Card}">
                 <TextBlock Text="How BrowsePocket protects your privacy" Style="{StaticResource CardTitle}" />

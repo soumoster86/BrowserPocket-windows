@@ -62,6 +62,8 @@ public sealed partial class SettingsPage : UserControl
             Cookies3pToggle.IsOn = s.Block3pCookies;
             PasswordsToggle.IsOn = s.SavePasswords;
             GpcToggle.IsOn = s.Gpc;
+            NotifyToggle.IsOn = s.WebNotifications;
+            ExtToggle.IsOn = s.ExtensionsEnabled;
             SmartScreenToggle.IsOn = s.SafeBrowsing;
             LookalikeToggle.IsOn = s.LookalikeWarnings;
             IdmCard.Visibility = IdmService.Available ? Visibility.Visible : Visibility.Collapsed;
@@ -72,6 +74,7 @@ public sealed partial class SettingsPage : UserControl
             ReaderThemeChoice.SelectedItem = ReaderThemeChoice.Items.Contains(s.ReaderTheme) ? s.ReaderTheme : "Auto";
             ReaderSize.Value = s.ReaderFontSize;
             ReaderSerifToggle.IsOn = s.ReaderSerif;
+            FillVoices(s);
             BlockerStatus.Text = $"{Engine.Blocker.RuleCount:N0} blocking rules loaded. Lists update once a week.";
             DownloadFolder.Text = $"Files are saved to {DownloadCenter.DownloadsFolder()}";
             FillCustomEngines(engines);
@@ -84,6 +87,7 @@ public sealed partial class SettingsPage : UserControl
             _loading = false;
         }
         ApplyCardStates();
+        _ = RefreshExtensionsAsync();
     }
 
     // ---- Cards: collapse and search ------------------------------------------------------------
@@ -237,6 +241,148 @@ public sealed partial class SettingsPage : UserControl
             Scroller.ChangeView(null, Math.Max(0, top - 8), null, disableAnimation: true);
         });
     }
+
+    // ---- Extensions ----------------------------------------------------------------------------------
+
+    private void SayExt(string text)
+    {
+        ExtMessage.Text = text;
+        ExtMessage.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async Task RefreshExtensionsAsync()
+    {
+        var wanted = Engine.Settings.ExtensionsEnabled;
+        var running = Engine.StartedExtensions;
+        ExtPanel.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        ExtRestartButton.Visibility = wanted != running ? Visibility.Visible : Visibility.Collapsed;
+        ExtStatus.Visibility = wanted != running ? Visibility.Visible : Visibility.Collapsed;
+        ExtStatus.Text = wanted ? "Extensions will be allowed after BrowsePocket restarts." : "Extensions will be switched off after BrowsePocket restarts. Those you added are kept.";
+        if (!running) return;
+        ExtList.Children.Clear();
+        if (Owner == null || !await ExtensionsHost.EnsureProfileAsync(Owner.ContentHost))
+        {
+            ExtList.Children.Add(new TextBlock { Text = "BrowsePocket couldn't reach the web engine's profile just now. Try again in a moment.", Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
+            return;
+        }
+        var extensions = await ExtensionsHost.ListAsync();
+        ExtList.Children.Clear();
+        if (extensions.Count == 0) ExtList.Children.Add(new TextBlock { Text = "No extensions added yet.", Opacity = 0.7 });
+        foreach (var extension in extensions)
+        {
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(new TextBlock { Text = extension.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            var toggle = new ToggleSwitch { IsOn = extension.IsEnabled, OnContent = "On", OffContent = "Off", MinWidth = 0 };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, extension.Name + " enabled");
+            toggle.Toggled += async (_, _) =>
+            {
+                if (_loading) return;
+                try
+                {
+                    await extension.EnableAsync(toggle.IsOn);
+                    SayExt($"{extension.Name} is {(toggle.IsOn ? "on" : "off")}. Pages already open pick the change up when they reload.");
+                }
+                catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+                {
+                    SayExt("That couldn't be changed: " + ex.Message);
+                }
+            };
+            Grid.SetColumn(toggle, 1);
+            row.Children.Add(toggle);
+            var remove = new Button { Content = "Remove" };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remove " + extension.Name);
+            remove.Click += async (_, _) =>
+            {
+                if (Owner == null || !await Owner.ConfirmAsync($"Remove {extension.Name}?", "The extension and its data are deleted from BrowsePocket.", "Remove", "Keep it")) return;
+                var problem = await ExtensionsHost.RemoveAsync(extension);
+                SayExt(problem ?? $"{extension.Name} was removed.");
+                await RefreshExtensionsAsync();
+            };
+            Grid.SetColumn(remove, 2);
+            row.Children.Add(remove);
+            ExtList.Children.Add(row);
+        }
+    }
+
+    private async void OnAddExtension(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null) return;
+        SayExt("");
+        var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.Downloads };
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(Owner));
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder == null) return;
+        var (info, problem) = ExtensionsHost.Read(folder.Path);
+        if (info == null)
+        {
+            SayExt(problem ?? "That folder can't be used.");
+            return;
+        }
+        var lines = new StackPanel { Spacing = 6, Width = 440 };
+        lines.Children.Add(new TextBlock { Text = $"{info.Name} {info.Version}".Trim(), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        if (info.Description.Length > 0) lines.Children.Add(new TextBlock { Text = info.Description, Opacity = 0.8, TextWrapping = TextWrapping.Wrap });
+        if (ExtensionManifest.IsPowerful(info))
+            lines.Children.Add(new TextBlock { Text = "This extension asks for a lot of access. Only add it if you trust where it came from.", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        lines.Children.Add(new TextBlock { Text = "It will be able to:", Margin = new Thickness(0, 6, 0, 0) });
+        var can = ExtensionManifest.Describe(info);
+        foreach (var line in can.Count == 0 ? ["Run in the background, without access to your pages"] : can)
+            lines.Children.Add(new TextBlock { Text = "•  " + line, TextWrapping = TextWrapping.Wrap });
+        var dialog = new ContentDialog
+        {
+            Title = "Add this extension?", Content = new ScrollViewer { Content = lines, MaxHeight = 420 },
+            PrimaryButtonText = "Add extension", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close,
+        };
+        if (await Owner.ShowDialogAsync(dialog) != ContentDialogResult.Primary) return;
+        await ExtensionsHost.EnsureProfileAsync(Owner.ContentHost);
+        var (extension, addProblem) = await ExtensionsHost.AddAsync(folder.Path, info);
+        SayExt(extension != null ? $"{extension.Name} was added. Pages already open pick it up when they reload." : addProblem ?? "It couldn't be added.");
+        await RefreshExtensionsAsync();
+    }
+
+    private async void OnRestartForExtensions(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null || !await Owner.ConfirmAsync("Restart BrowsePocket?", "Your tabs come back as they were. Private windows close.", "Restart", "Not now")) return;
+        if (!App.Current!.Restart()) SayExt("BrowsePocket couldn't restart itself. Close it and open it again.");
+    }
+
+    // ---- Read aloud ----------------------------------------------------------------------------------
+
+    private List<string> _voiceIds = [];
+
+    private void FillVoices(Settings s)
+    {
+        var voices = ReadAloud.Voices;
+        _voiceIds = [""];
+        VoiceChoice.Items.Clear();
+        VoiceChoice.Items.Add("Automatic: one that speaks the page's language");
+        foreach (var voice in voices)
+        {
+            _voiceIds.Add(voice.Id);
+            VoiceChoice.Items.Add($"{voice.DisplayName} ({voice.Language})");
+        }
+        VoiceChoice.SelectedIndex = Math.Max(0, _voiceIds.IndexOf(s.ReadAloudVoice));
+        RateSlider.Value = Math.Clamp(s.ReadAloudRate, 0.5, 2.5);
+    }
+
+    private void OnVoiceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || VoiceChoice.SelectedIndex < 0 || VoiceChoice.SelectedIndex >= _voiceIds.Count) return;
+        var id = _voiceIds[VoiceChoice.SelectedIndex];
+        Engine.UpdateSettings(s => s with { ReadAloudVoice = id });
+    }
+
+    private void OnRateChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_loading) return;
+        var rate = Math.Round(e.NewValue * 4) / 4;
+        Engine.UpdateSettings(s => s with { ReadAloudRate = rate });
+    }
+
+    private void OnVoiceSample(object sender, RoutedEventArgs e) => Owner?.SpeakSample();
 
     // ---- Home, address bar, dashboard --------------------------------------------------------------
 
@@ -888,6 +1034,8 @@ public sealed partial class SettingsPage : UserControl
             "serif" => s with { ReaderSerif = on },
             "winlock" => s with { LockOnWindowsLock = on },
             "tint" => s with { TintedChrome = on },
+            "notify" => s with { WebNotifications = on },
+            "extensions" => s with { ExtensionsEnabled = on },
             "homebutton" => s with { ShowHomeButton = on },
             "dashboard" => s with { ShowPrivacyDashboard = on },
             "stats" => s with { KeepPrivacyStats = on },
@@ -983,10 +1131,15 @@ public sealed partial class SettingsPage : UserControl
 
     private async void OnMakeDefault(object sender, RoutedEventArgs e)
     {
-        if (Owner == null) return;
+        if (Owner != null) await MakeDefaultAsync(Owner);
+    }
+
+    /// <summary>Make default: lists BrowsePocket with Windows if needed (after asking), then opens Default apps, where Windows has the person confirm.</summary>
+    public static async Task MakeDefaultAsync(BrowserWindow owner)
+    {
         if (!DefaultBrowserService.IsRegistered)
         {
-            if (!await Owner.ConfirmAsync("Add BrowsePocket to Windows' browser list?",
+            if (!await owner.ConfirmAsync("Add BrowsePocket to Windows' browser list?",
                     "Windows lists browsers that registered for web links. BrowsePocket adds itself for your account only, then opens Default apps so you can choose it.",
                     "Continue", "Cancel"))
                 return;
@@ -996,7 +1149,7 @@ public sealed partial class SettingsPage : UserControl
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
             {
-                await Owner.MessageAsync("Couldn't register BrowsePocket", ex.Message);
+                await owner.MessageAsync("Couldn't register BrowsePocket", ex.Message);
                 return;
             }
         }

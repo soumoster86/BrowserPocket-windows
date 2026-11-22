@@ -82,7 +82,7 @@ public sealed partial class AboutPage : UserControl
             ("Ctrl+Shift+T", "Reopen a closed tab"), ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab"), ("Ctrl+L, Alt+D, F6", "Go to the address bar"),
             ("Alt+Left / Alt+Right", "Back / forward"), ("Alt+Home", "Home"), ("F5, Ctrl+R", "Reload"), ("Ctrl+F", "Find on page"),
             ("Ctrl+D", "Bookmark this page"), ("Ctrl+Shift+B", "Show or hide the bookmarks bar"), ("Ctrl+H", "History"),
-            ("Ctrl+Shift+O", "Bookmarks"), ("Ctrl+J", "Downloads"), ("Ctrl+Shift+E", "Split view"), ("F9", "Reader view"),
+            ("Ctrl+Shift+O", "Bookmarks"), ("Ctrl+J", "Downloads"), ("Ctrl+Shift+E", "Split view"), ("F9", "Reader view"), ("Ctrl+Shift+U", "Read aloud"),
             ("Ctrl+P", "Print"), ("Ctrl+Plus / Ctrl+Minus / Ctrl+0", "Zoom in / out / reset"), ("F11", "Full screen"),
             ("Ctrl+Shift+Delete", "Clear browsing data"), ("Ctrl+,", "Settings"),
         ]);
@@ -252,6 +252,8 @@ public sealed partial class AboutPage : UserControl
     }
 
     private void OnPrivacySettings(object sender, RoutedEventArgs e) => Owner?.OpenPrivacySettings();
+
+    private void OnShowIntro(object sender, RoutedEventArgs e) => Owner?.ShowIntro();
 
     private async void OnOpenFolder(object sender, RoutedEventArgs e)
     {

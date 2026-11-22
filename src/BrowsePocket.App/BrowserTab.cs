@@ -118,6 +118,12 @@ public sealed class BrowserTab
     /// <summary>The per-site overrides for the page on show, read when its navigation started.</summary>
     public SiteSettings Site => _site;
 
+    /// <summary>The window this tab belongs to.</summary>
+    public BrowserWindow Owner => _owner;
+
+    /// <summary>A short message in the window, for things the page did (a flood of notifications held back).</summary>
+    public void ShowNoteFromPage(string text) => _owner.ShowNote(text);
+
     public bool BlockingOnHere => Engine.Settings.Blocking && _site.Blocking != false;
 
     /// <summary>A tab with no address shows the new-tab page and holds no WebView2.</summary>
@@ -228,6 +234,38 @@ public sealed class BrowserTab
     private bool _cookieControlsOn;
     private bool? _appliedCookieRestriction;
 
+    /// <summary>Whether Chromium's forced dark mode is on for this tab (Settings per site: "Dark mode for this site").</summary>
+    private bool _appliedDark;
+
+    /// <summary>
+    /// Dark mode for a site that has none (FR-26). WebView2 has no per-site setting, but the DevTools Protocol's
+    /// Emulation.setAutoDarkModeOverride turns Chromium's own forced-dark algorithm on for this tab only, and a
+    /// page that already has a dark design keeps it. Applied when a navigation starts, from the site's saved choice.
+    /// </summary>
+    public async Task ApplyDarkModeAsync(CoreWebView2 core)
+    {
+        var want = _site.Darkening == true;
+        if (want == _appliedDark) return;
+        _appliedDark = want;
+        try
+        {
+            await core.CallDevToolsProtocolMethodAsync("Emulation.setAutoDarkModeOverride", want ? "{\"enabled\":true}" : "{}");
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        {
+            _appliedDark = !want;
+            Engine.Log($"Dark mode for a site failed: {e.Message}");
+        }
+    }
+
+    /// <summary>The site's saved settings changed from the site panel: read them again and apply what takes effect at once.</summary>
+    public void SiteChanged()
+    {
+        if (!Urls.IsWeb(Url)) return;
+        _site = Engine.Data.Sites.For(Url);
+        if (Core is { } core) _ = ApplyDarkModeAsync(core);
+    }
+
     /// <summary>
     /// Third-party cookies (FR-15). WebView2 has no setting for this, so the DevTools Protocol
     /// command Network.setCookieControls turns Chromium's own restriction on for this tab: a
@@ -270,7 +308,13 @@ public sealed class BrowserTab
     private void Configure(CoreWebView2 core, CoreWebView2Environment environment)
     {
         var settings = Engine.Settings;
-        if (!IsPrivate) Engine.NormalProfile ??= core.Profile;
+        if (!IsPrivate && Engine.NormalProfile == null)
+        {
+            Engine.NormalProfile = core.Profile;
+#if DEBUG
+            ExtensionsHost.DebugAdd();
+#endif
+        }
         core.Settings.IsReputationCheckingRequired = settings.SafeBrowsing;
         ApplyPrivacySettings(core);
         _ = ApplyCookiePolicyAsync(core);
@@ -348,6 +392,7 @@ public sealed class BrowserTab
         core.FaviconChanged += async (_, _) => await LoadFaviconAsync(core);
         core.NewWindowRequested += OnNewWindowRequested;
         core.PermissionRequested += OnPermissionRequested;
+        core.NotificationReceived += OnNotificationReceived;
         core.ContextMenuRequested += OnContextMenuRequested;
         core.WebResourceResponseReceived += OnResponseReceived;
 #if DEBUG
@@ -945,6 +990,42 @@ public sealed class BrowserTab
         Notify();
     }
 
+    /// <summary>What to read aloud from this page: the selected text, else the article, else the page's own text.</summary>
+    public sealed record SpokenPage(IReadOnlyList<string> Pieces, string Source, string? Language, bool Truncated);
+
+    public async Task<SpokenPage?> GetSpokenPageAsync()
+    {
+        var core = Core;
+        if (core == null || Page != InternalPage.None) return null;
+        var language = DecodeJsonString(await Run(core, "document.documentElement.lang||''"));
+        var selected = DecodeJsonString(await Run(core, "String(window.getSelection())"));
+        if (selected.Trim().Length >= 3)
+        {
+            var text = ReadAloudText.FromText(selected);
+            return new SpokenPage(text.Pieces, "selection", language, text.Truncated);
+        }
+        if (await ExtractArticleAsync() is { Paragraphs.Count: > 0 } article)
+        {
+            var text = ReadAloudText.FromParagraphs([article.Title, .. article.Paragraphs]);
+            return new SpokenPage(text.Pieces, "article", string.IsNullOrWhiteSpace(article.Lang) ? language : article.Lang, text.Truncated);
+        }
+        var page = ReadAloudText.FromPageText(DecodeJsonString(await Run(core, "document.body?document.body.innerText:''")));
+        return new SpokenPage(page.Pieces, "page", language, page.Truncated);
+    }
+
+    private static string DecodeJsonString(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return "";
+        try
+        {
+            return JsonSerializer.Deserialize<string>(json) ?? "";
+        }
+        catch (JsonException)
+        {
+            return "";
+        }
+    }
+
     /// <summary>Runs Readability.js on the page. Null when it finds no article.</summary>
     public async Task<Article?> ExtractArticleAsync()
     {
@@ -988,6 +1069,12 @@ public sealed class BrowserTab
     {
         var kind = e.PermissionKind;
         var origin = Urls.Origin(e.Uri);
+        if (kind == CoreWebView2PermissionKind.Notifications && (IsPrivate || !WebToasts.Available || !Engine.Settings.WebNotifications))
+        {
+            // Not offered at all: the site is told no, without a prompt. A toast outlives a private window in Windows' notification list.
+            e.State = CoreWebView2PermissionState.Deny;
+            return;
+        }
         var saved = SitePermissions.Get(Engine.Data.Sites.For(e.Uri), kind);
         if (saved != null)
         {
@@ -1009,6 +1096,14 @@ public sealed class BrowserTab
         {
             deferral.Complete();
         }
+    }
+
+    /// <summary>A site's notification. The engine's own toast is always taken over (it would carry Edge's name); ours is shown only when allowed.</summary>
+    private void OnNotificationReceived(CoreWebView2 core, CoreWebView2NotificationReceivedEventArgs e)
+    {
+        e.Handled = true;
+        if (IsPrivate || !Engine.Settings.WebNotifications || SitePermissions.Get(Engine.Data.Sites.For(e.SenderOrigin), CoreWebView2PermissionKind.Notifications) == false) return;
+        WebToasts.Show(this, e.SenderOrigin, e.Notification);
     }
 
     private async Task LoadFaviconAsync(CoreWebView2 core)
@@ -1098,14 +1193,73 @@ public sealed class BrowserTab
         }
     }
 
+    /// <summary>The tab's group id in its window (null for none); BrowserWindow owns the groups themselves.</summary>
+    public string? GroupId { get; set; }
+
+    private TabGroup? _group;
+    private bool _showsGroupName;
+    private string _headerTitle = "";
+
+    /// <summary>Tints the tab with its group's colour and, on the group's first tab, shows the group's name; null clears both.</summary>
+    public void ApplyGroupLook(TabGroup? group, bool showName)
+    {
+        _group = group;
+        _showsGroupName = showName;
+        SetHeader(_headerTitle.Length > 0 ? _headerTitle : Title);
+    }
+
+    private object HeaderContent(string title)
+    {
+        if (_group == null) return title;
+        var rgb = BrowsePocket.Browser.TabGroupColours.Colour(_group.Colour);
+        var colour = Windows.UI.Color.FromArgb(255, rgb.R, rgb.G, rgb.B);
+        var grid = new Grid { ColumnSpacing = 6 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        FrameworkElement mark;
+        if (_showsGroupName)
+        {
+            mark = new Border
+            {
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(colour), CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 1, 7, 2),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = _group.Name, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, MaxWidth = 84, TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White),
+                },
+            };
+        }
+        else
+        {
+            mark = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center, Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(colour) };
+        }
+        grid.Children.Add(mark);
+        var text = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+        return grid;
+    }
+
     private void SetHeader(string title)
     {
-        Item.Header = title;
-        _tipTitle.Text = title;
+        _headerTitle = title;
+        Item.Header = HeaderContent(title);
+        // A faint tint of the group's colour over the whole tab, so a group reads as one even when the name is on another tab.
+        if (_group != null)
+        {
+            var rgb = BrowsePocket.Browser.TabGroupColours.Colour(_group.Colour);
+            Item.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(64, rgb.R, rgb.G, rgb.B));
+        }
+        else
+        {
+            Item.ClearValue(Control.BackgroundProperty);
+        }
+        _tipTitle.Text = _group != null ? $"{title}  ·  {_group.Name}" : title;
         _tipUrl.Text = Urls.IsWeb(Url) ? Urls.Short(Url) : "";
         _tipUrl.Visibility = _tipUrl.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ToolTipService.SetToolTip(Item, Tip);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Item, IsPrivate ? $"{title}, private" : title);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Item, (IsPrivate ? $"{title}, private" : title) + (_group != null ? $", in group {_group.Name}" : ""));
     }
 
     private static string Describe(CoreWebView2WebErrorStatus status) => status switch
@@ -1189,6 +1343,7 @@ public sealed class BrowserTab
         {
             _site = Engine.Data.Sites.For(url);
             await ApplyCookiePolicyAsync(core);
+            await ApplyDarkModeAsync(core);
         }
         if (_view?.CoreWebView2 == core) core.Navigate(url);
     }

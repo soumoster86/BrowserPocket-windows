@@ -69,7 +69,8 @@ public sealed partial class BrowserWindow : Window
     private WebView2? _readerView;
     private bool _readerLoading;
 
-    public BrowserWindow(bool isPrivate, IReadOnlyList<string> urls, int selected = 0, IReadOnlyList<string>? titles = null)
+    public BrowserWindow(bool isPrivate, IReadOnlyList<string> urls, int selected = 0, IReadOnlyList<string>? titles = null,
+        IReadOnlyList<TabGroup>? groups = null, IReadOnlyList<string?>? tabGroups = null)
     {
         IsPrivate = isPrivate;
         InitializeComponent();
@@ -113,6 +114,8 @@ public sealed partial class BrowserWindow : Window
             if (_current?.IsBlank == true) RefreshFeedsView();
         };
         LockScreen.Owner = this;
+        IntroScreen.Owner = this;
+        IntroScreen.Finished += HideIntro;
         LockService.Changed += ApplyLock;
         Library.Owner = this;
         SettingsView.Owner = this;
@@ -138,8 +141,35 @@ public sealed partial class BrowserWindow : Window
         if (urls.Count == 0) OpenTab(null, select: true);
         for (var i = 0; i < urls.Count; i++) OpenTab(urls[i], select: i == selected, title: titles?.ElementAtOrDefault(i));
         if (Tabs.SelectedItem == null && Tabs.TabItems.Count > 0) Tabs.SelectedIndex = 0;
+        RestoreGroups(groups, tabGroups);
         if (Engine.EngineUpdateReady) ShowEngineUpdate();
+        // A fresh install welcomes the person once, in the first normal window.
+        if (!isPrivate && Engine.ShowIntro)
+        {
+            Engine.ShowIntro = false;
+            ShowIntro();
+        }
         ApplyLock();
+    }
+
+    // ---- First-run welcome (FR-40) ---------------------------------------------------------------
+
+    /// <summary>Shows the welcome screens (on a fresh install, or again from About). Pages are hidden meanwhile, as for the lock.</summary>
+    public void ShowIntro()
+    {
+        if (IsPrivate) return;
+        ContentHostGrid.Visibility = Visibility.Collapsed;
+        IntroScreen.Visibility = Visibility.Visible;
+        IntroScreen.Begin();
+    }
+
+    private void HideIntro()
+    {
+        IntroScreen.Visibility = Visibility.Collapsed;
+        if (!LockService.Locked) ContentHostGrid.Visibility = Visibility.Visible;
+        // A new window's cursor goes to the address bar, as everywhere else.
+        if (_current?.IsBlank == true) FocusOmnibox();
+        else _current?.Focus();
     }
 
     // ---- App lock (FR-37) ------------------------------------------------------------------------
@@ -148,6 +178,7 @@ public sealed partial class BrowserWindow : Window
     private void ApplyLock()
     {
         var locked = LockService.Locked;
+        if (locked && ReadingHere) ReadAloud.Instance.Stop();
         LockMenuItem.Visibility = LockService.Enabled ? Visibility.Visible : Visibility.Collapsed;
         if (locked == (LockScreen.Visibility == Visibility.Visible)) return;
         ContentHostGrid.Visibility = locked ? Visibility.Collapsed : Visibility.Visible;
@@ -239,6 +270,11 @@ public sealed partial class BrowserWindow : Window
         var index = at is { } position ? Math.Clamp(position, 0, _tabs.Count) : opener != null ? _tabs.IndexOf(opener) + 1 : _tabs.Count;
         _tabs.Insert(index, tab);
         Tabs.TabItems.Insert(index, tab.Item);
+        if (opener?.GroupId is { } openerGroup && _groups.ContainsKey(openerGroup))
+        {
+            tab.GroupId = openerGroup;
+            RefreshGroupLook();
+        }
         if (select) Tabs.SelectedItem = tab.Item;
         return tab;
     }
@@ -369,6 +405,8 @@ public sealed partial class BrowserWindow : Window
         Add("Open in split view", () => SplitWith(tab), () => _current != null && tab != _current && !IsSplit);
         Add("Move tab to new window", () => { if (InSplit(tab)) ExitSplit(); MoveToNewWindow(tab); }, () => _tabs.Count > 1);
         menu.Items.Add(new MenuFlyoutSeparator());
+        AddGroupItems(menu, tab);
+        menu.Items.Add(new MenuFlyoutSeparator());
         Add("Close other tabs", () => { foreach (var other in _tabs.Where(t => t != tab).ToList()) CloseTab(other); }, () => _tabs.Count > 1);
         Add("Close tab", () => CloseTab(tab));
         return menu;
@@ -414,6 +452,7 @@ public sealed partial class BrowserWindow : Window
             return;
         }
         if (_current == tab) Tabs.SelectedIndex = Math.Min(index, _tabs.Count - 1);
+        RefreshGroupLook();
         SaveSession();
     }
 
@@ -432,6 +471,7 @@ public sealed partial class BrowserWindow : Window
         var index = _tabs.IndexOf(tab);
         if (index < 0) return;
         if (InSplit(tab)) ExitSplit();
+        StopReadingFor(tab);
         if (!IsPrivate && Urls.IsWeb(tab.Url)) _closed.Push((tab.Url, tab.Title));
         tab.Changed -= OnTabChanged;
         if (tab == _current) CloseReader();
@@ -444,6 +484,7 @@ public sealed partial class BrowserWindow : Window
             return;
         }
         if (_current == tab) Tabs.SelectedIndex = Math.Min(index, _tabs.Count - 1);
+        RefreshGroupLook();
         SaveSession();
     }
 
@@ -454,6 +495,7 @@ public sealed partial class BrowserWindow : Window
 
     private async void OnTabSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_regrouping) return;
         var tab = (Tabs.SelectedItem as TabViewItem)?.Tag as BrowserTab;
         if (tab == null) return;
         CloseFind();
@@ -484,7 +526,7 @@ public sealed partial class BrowserWindow : Window
         else if (tab.IsBlank)
         {
             LoadTopSites();
-            HomeSearch.Focus(FocusState.Programmatic);
+            FocusOmnibox();
         }
         await ShowSplitPartnerAsync(tab);
         SaveSession();
@@ -501,18 +543,28 @@ public sealed partial class BrowserWindow : Window
     {
         OpenTab(null, select: true);
         HomeSearch.Text = "";
-        HomeSearch.Focus(FocusState.Programmatic);
+        FocusOmnibox();
     }
 
     private string _lastUrl = "";
 
     private void OnTabChanged(BrowserTab tab)
     {
+        CheckReadingPage(tab);
         if (tab != _current) return;
         if (tab.Url != _lastUrl && tab.ReaderOpen == false) CloseReader();
         _lastUrl = tab.Url;
         UpdateToolbar();
         SaveSession();
+    }
+
+    /// <summary>Brings this window forward with <paramref name="tab"/> selected (from a toast). False when the tab isn't here any more.</summary>
+    public bool FocusTab(BrowserTab tab)
+    {
+        if (!_tabs.Contains(tab)) return false;
+        Tabs.SelectedItem = tab.Item;
+        Activate();
+        return true;
     }
 
     private void SelectTabOffset(int offset)
@@ -931,7 +983,7 @@ public sealed partial class BrowserWindow : Window
         if (!tab.IsBlank) tab.ShowHome();
         UpdateToolbar();
         LoadTopSites();
-        HomeSearch.Focus(FocusState.Programmatic);
+        FocusOmnibox();
     }
 
     // ---- Bookmarks, reading list ----------------------------------------------------------
@@ -1040,6 +1092,7 @@ public sealed partial class BrowserWindow : Window
     {
         if (IsPrivate) return;
         Engine.Data.Sites.Put(change(Engine.Data.Sites.For(tab.Url)));
+        tab.SiteChanged();
         if (reload) tab.ReloadOrStop();
         UpdateToolbar();
     }
@@ -1497,6 +1550,7 @@ public sealed partial class BrowserWindow : Window
         Add(ctrl, VirtualKey.N, () => App.Current!.OpenWindow(false, []));
         Add(ctrlShift, VirtualKey.N, () => App.Current!.OpenWindow(true, []));
         Add(ctrlShift, VirtualKey.E, ToggleSplit);
+        Add(ctrlShift, VirtualKey.U, () => _ = ToggleReadAloudAsync());
         Add(ctrl, VirtualKey.W, () => { if (_current != null) CloseTab(_current); });
         Add(ctrl, VirtualKey.F4, () => { if (_current != null) CloseTab(_current); });
         Add(ctrlShift, VirtualKey.T, ReopenClosedTab);
@@ -1553,8 +1607,9 @@ public sealed partial class BrowserWindow : Window
         var saved = _tabs.Where(t => Urls.IsWeb(t.Url) || t.Page != InternalPage.None).ToList();
         return new SessionWindow
         {
-            Tabs = saved.Select(t => new SessionTab(t.Url, t.Title)).ToList(),
+            Tabs = saved.Select(t => new SessionTab(t.Url, t.Title, GroupOf(t)?.Id)).ToList(),
             Selected = Math.Max(0, _current == null ? 0 : saved.IndexOf(_current)),
+            Groups = GroupsForSession(saved),
         };
     }
 

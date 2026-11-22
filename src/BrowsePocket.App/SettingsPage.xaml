@@ -194,6 +194,8 @@
                 <TextBlock Text="Stops a site from reading cookies that other sites set while you browse it. Some sign-in pages and embedded videos need them: lift it for one site from its shield panel." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="PasswordsToggle" Header="Offer to save passwords in BrowsePocket" Toggled="OnToggle" Tag="passwords" />
                 <TextBlock Text="Off by default. When on, WebView2 keeps passwords in BrowsePocket's own profile on this PC. They are never included in a backup, and private windows never save them." Style="{StaticResource Hint}" />
+                <ToggleSwitch x:Name="NotifyToggle" Header="Let sites show notifications as Windows notifications" Toggled="OnToggle" Tag="notify" />
+                <TextBlock Text="A site still has to ask, and you choose for each site (the shield next to the address). Never in private windows. A site that sends too many at once is held back." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="GpcToggle" Header="Ask sites not to sell or share my data (Global Privacy Control)" Toggled="OnToggle" Tag="gpc" />
                 <ToggleSwitch x:Name="SmartScreenToggle" Header="Microsoft Defender SmartScreen" Toggled="OnToggle" Tag="smartscreen" />
                 <TextBlock Text="Checks sites and downloads with Microsoft to warn you about phishing and malware. Turning it off makes BrowsePocket less safe." Style="{StaticResource Hint}" />
@@ -269,6 +271,33 @@
                 <TextBlock Text="Sites where you changed blocking, JavaScript, pop-ups or a permission. Change them from the shield next to the address." Style="{StaticResource Hint}" />
                 <StackPanel x:Name="SiteList" Spacing="4" />
                 <Button x:Name="ResetSitesButton" Content="Reset all site settings" Click="OnResetSites" />
+            </StackPanel>
+
+            <!-- Read aloud (FR-23): Windows' own voices, on this PC. -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="Read aloud" Style="{StaticResource CardTitle}" />
+                <TextBlock Text="Reads the selected text, else the article, else the page, with a voice installed in Windows. Menu › Read aloud, or Ctrl+Shift+U." Style="{StaticResource Hint}" />
+                <ComboBox x:Name="VoiceChoice" Header="Voice" MinWidth="320" SelectionChanged="OnVoiceChanged" AutomationProperties.Name="Voice" />
+                <Slider x:Name="RateSlider" Header="Speed" Minimum="0.5" Maximum="2.5" StepFrequency="0.25" TickFrequency="0.25" TickPlacement="Outside"
+                        ValueChanged="OnRateChanged" MaxWidth="320" HorizontalAlignment="Left" Width="320" />
+                <Button Content="Hear a sample" Click="OnVoiceSample" />
+                <TextBlock Text="Voices run on this PC: the text of a page is never sent anywhere. More voices and languages are in Windows' Settings › Time &amp; language › Speech." Style="{StaticResource Hint}" />
+            </StackPanel>
+
+            <!-- Extensions (W-05): unpacked folders only; WebView2 draws no toolbar buttons or pop-ups for them. -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="Extensions" Style="{StaticResource CardTitle}" />
+                <TextBlock Text="Extensions run inside the pages you visit and can be given a lot of power: only add ones you trust. They work in normal windows, never in private ones." Style="{StaticResource Hint}" />
+                <ToggleSwitch x:Name="ExtToggle" Header="Allow extensions (advanced)" Toggled="OnToggle" Tag="extensions" />
+                <TextBlock x:Name="ExtStatus" TextWrapping="Wrap" Visibility="Collapsed" />
+                <Button x:Name="ExtRestartButton" Content="Restart BrowsePocket now" Click="OnRestartForExtensions" Visibility="Collapsed" />
+                <StackPanel x:Name="ExtPanel" Spacing="10" Visibility="Collapsed">
+                    <Button Content="Add an extension from a folder&#8230;" Click="OnAddExtension" />
+                    <StackPanel x:Name="ExtList" Spacing="6" />
+                    <TextBlock x:Name="ExtMessage" Style="{StaticResource Hint}" Visibility="Collapsed" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="BrowsePocket adds extensions from an unpacked folder (one that has a manifest.json), not from the Chrome or Edge stores. The web engine runs an extension's background code and the scripts it puts in pages, but doesn't show its toolbar button or pop-up, so extensions that need those won't work here." />
             </StackPanel>
 
             <!-- Downloads -->

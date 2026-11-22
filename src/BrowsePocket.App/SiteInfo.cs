@@ -40,6 +40,10 @@ public static class SiteInfo
         panel.Children.Add(Toggle("Allow pop-ups without a click", site.Popups == true, editable,
             on => window.UpdateSite(tab, s => s with { Popups = on ? true : null }, reload: false)));
 
+        // Chromium's forced dark for a site that has no dark design; one with its own dark design keeps it.
+        panel.Children.Add(Toggle("Dark mode for this site", site.Darkening == true, editable,
+            on => window.UpdateSite(tab, s => s with { Darkening = on ? true : null }, reload: false)));
+
         panel.Children.Add(ZoomRow(window, tab));
 
         panel.Children.Add(new TextBlock { Text = "Permissions", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) });

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="BrowsePocket.App.IntroOverlay"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- The first-run welcome (FR-40): three screens over the whole window. Skip is always there. -->
+    <Grid Background="{ThemeResource PocketBackground}">
+        <Button x:Name="SkipButton" Content="Skip" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,56,24,0" Click="OnSkip"
+                AutomationProperties.Name="Skip the welcome" Style="{StaticResource NavButton}" Padding="14,6" />
+
+        <!-- Centred when it fits; scrolls on a short window instead of cutting the buttons off. -->
+        <ScrollViewer VerticalAlignment="Center" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxWidth="608">
+        <Grid MaxWidth="560" Margin="24,40,24,24" RowSpacing="18">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- 1 -->
+            <StackPanel x:Name="Page1" Spacing="14">
+                <Border Width="84" Height="84" CornerRadius="42" Background="{ThemeResource PocketContainer}" HorizontalAlignment="Center">
+                    <FontIcon Glyph="&#xEA18;" FontSize="38" Foreground="{ThemeResource PocketOnContainer}" />
+                </Border>
+                <TextBlock Text="Welcome to BrowsePocket" FontSize="30" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                <TextBlock Text="A private browser that keeps what you do on your side." Opacity="0.75" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                <StackPanel Spacing="12" Margin="0,10,0,0">
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE73E;" FontSize="18" Foreground="{ThemeResource PocketPrimary}" VerticalAlignment="Top" Margin="0,2,0,0" />
+                        <StackPanel Grid.Column="1"><TextBlock Text="Ads and trackers are blocked" FontWeight="SemiBold" /><TextBlock Text="From the first page, with no setup. You can see what was blocked on the new-tab page." Opacity="0.75" TextWrapping="Wrap" /></StackPanel>
+                    </Grid>
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE73E;" FontSize="18" Foreground="{ThemeResource PocketPrimary}" VerticalAlignment="Top" Margin="0,2,0,0" />
+                        <StackPanel Grid.Column="1"><TextBlock Text="Your data stays on this PC" FontWeight="SemiBold" /><TextBlock Text="History, bookmarks and settings aren't sent anywhere. There's no account and no analytics." Opacity="0.75" TextWrapping="Wrap" /></StackPanel>
+                    </Grid>
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE73E;" FontSize="18" Foreground="{ThemeResource PocketPrimary}" VerticalAlignment="Top" Margin="0,2,0,0" />
+                        <StackPanel Grid.Column="1"><TextBlock Text="Private windows leave nothing behind" FontWeight="SemiBold" /><TextBlock Text="Press Ctrl+Shift+N. History, cookies and site data are deleted when you close it." Opacity="0.75" TextWrapping="Wrap" /></StackPanel>
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 2 -->
+            <StackPanel x:Name="Page2" Spacing="16" Visibility="Collapsed">
+                <Border Width="84" Height="84" CornerRadius="42" Background="{ThemeResource PocketContainer}" HorizontalAlignment="Center">
+                    <FontIcon Glyph="&#xE790;" FontSize="38" Foreground="{ThemeResource PocketOnContainer}" />
+                </Border>
+                <TextBlock Text="Make it yours" FontSize="30" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="You can change all of this later in Settings." Opacity="0.75" HorizontalAlignment="Center" />
+                <RadioButtons x:Name="IntroTheme" Header="Theme" MaxColumns="3" SelectionChanged="OnIntroTheme">
+                    <x:String>System</x:String>
+                    <x:String>Light</x:String>
+                    <x:String>Dark</x:String>
+                </RadioButtons>
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Accent color" />
+                    <GridView x:Name="IntroAccents" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnIntroAccent" Margin="-8,0,0,0" AutomationProperties.Name="Accent color" />
+                </StackPanel>
+                <RadioButtons x:Name="IntroBar" Header="Address bar" MaxColumns="2" SelectionChanged="OnIntroBar">
+                    <x:String>At the top</x:String>
+                    <x:String>At the bottom</x:String>
+                </RadioButtons>
+            </StackPanel>
+
+            <!-- 3 -->
+            <StackPanel x:Name="Page3" Spacing="14" Visibility="Collapsed">
+                <Border Width="84" Height="84" CornerRadius="42" Background="{ThemeResource PocketContainer}" HorizontalAlignment="Center">
+                    <FontIcon Glyph="&#xE774;" FontSize="38" Foreground="{ThemeResource PocketOnContainer}" />
+                </Border>
+                <TextBlock Text="Make BrowsePocket your default browser" FontSize="30" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                <TextBlock Text="Links from other apps, and web pages you open from your files, will open here." Opacity="0.75" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                <Button x:Name="DefaultButton" Content="Make BrowsePocket my default browser" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnMakeDefault" />
+                <TextBlock x:Name="DefaultNote" Opacity="0.75" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Visibility="Collapsed" />
+                <TextBlock Text="Windows asks you to confirm in Settings, so nothing changes without you. BrowsePocket never changes your default by itself." Opacity="0.6" FontSize="12" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- Dots and buttons -->
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" AutomationProperties.Name="Step">
+                <Ellipse x:Name="Dot1" Width="9" Height="9" />
+                <Ellipse x:Name="Dot2" Width="9" Height="9" />
+                <Ellipse x:Name="Dot3" Width="9" Height="9" />
+            </StackPanel>
+            <Grid Grid.Row="2" ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StepText" VerticalAlignment="Center" Opacity="0.6" FontSize="12" />
+                <Button x:Name="BackButton" Grid.Column="1" Content="Back" Click="OnBack" />
+                <Button x:Name="NextButton" Grid.Column="2" Content="Next" Style="{StaticResource AccentButtonStyle}" Click="OnNext" MinWidth="120" />
+            </Grid>
+        </Grid>
+        </ScrollViewer>
+    </Grid>
+</UserControl>
