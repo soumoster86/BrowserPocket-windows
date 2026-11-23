@@ -28,15 +28,37 @@ public class TabLifecycleTests
     }
 
     [Fact]
-    public void LowMemoryDiscardsAtOnce()
+    public void LowMemoryNeverReloadsATabYouJustUsed()
     {
-        Assert.Equal(TabAction.Discard, TabLifecycle.Decide(Hidden(0.1), lowMemory: true));
+        // The case that made tabs reload on return: memory above the limit used to discard every hidden tab within seconds.
+        Assert.NotEqual(TabAction.Discard, TabLifecycle.Decide(Hidden(0.1), lowMemory: true));
+        Assert.NotEqual(TabAction.Discard, TabLifecycle.Decide(Hidden(10, TabState.Suspended), lowMemory: true));
+        Assert.NotEqual(TabAction.Discard, TabLifecycle.Decide(Hidden(14.9, TabState.Suspended), lowMemory: true));
+    }
+
+    [Fact]
+    public void LowMemorySuspendsSoonerAndDiscardsAfterAQuarterOfAnHour()
+    {
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(0.5), lowMemory: true));
+        Assert.Equal(TabAction.Suspend, TabLifecycle.Decide(Hidden(2), lowMemory: true));
+        Assert.Equal(TabAction.Discard, TabLifecycle.Decide(Hidden(16, TabState.Suspended), lowMemory: true));
+        // Not under pressure: the long times apply.
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(2), lowMemory: false));
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(16, TabState.Suspended), lowMemory: false));
+    }
+
+    [Fact]
+    public void WithDiscardingTurnedOffATabIsOnlyEverSuspended()
+    {
+        Assert.Equal(TabAction.Suspend, TabLifecycle.Decide(Hidden(120), lowMemory: true, allowDiscard: false));
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(120, TabState.Suspended), lowMemory: true, allowDiscard: false));
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(600, TabState.Suspended), lowMemory: false, allowDiscard: false));
     }
 
     [Fact]
     public void PrivateTabsAreNeverDiscarded()
     {
-        Assert.Equal(TabAction.Suspend, TabLifecycle.Decide(Hidden(0.1, isPrivate: true), lowMemory: true));
+        Assert.Equal(TabAction.Suspend, TabLifecycle.Decide(Hidden(2, isPrivate: true), lowMemory: true));
         Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(120, TabState.Suspended, isPrivate: true), lowMemory: true));
     }
 }

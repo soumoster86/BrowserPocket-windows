@@ -298,24 +298,43 @@ public sealed partial class BrowserWindow : Window
     /// Applies the memory policy (NFR-06) to this window's tabs: hidden ones are suspended, then
     /// discarded. The selected tab of a minimized window counts as hidden too.
     /// </summary>
-    public async Task TidyTabsAsync(bool lowMemory, double timeScale)
+    /// <summary>How many tabs one tidy-up may discard, shared by all windows: one when memory is short, so the rest keep their pages.</summary>
+    public sealed class DiscardBudget(int left)
+    {
+        public int Left { get; set; } = left;
+    }
+
+    public async Task TidyTabsAsync(bool lowMemory, double timeScale, DiscardBudget budget)
     {
         var minimized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        var allowDiscard = Engine.Settings.FreeIdleTabMemory;
+        var due = new List<(BrowserTab Tab, TimeSpan HiddenFor)>();
         foreach (var tab in _tabs.ToList())
         {
             var visible = (tab == _current || InSplit(tab)) && !minimized;
             var snapshot = tab.Snapshot(visible);
             snapshot = snapshot with { HiddenFor = TimeSpan.FromTicks((long)(snapshot.HiddenFor.Ticks * timeScale)) };
-            switch (TabLifecycle.Decide(snapshot, lowMemory))
+            switch (TabLifecycle.Decide(snapshot, lowMemory, allowDiscard))
             {
                 case TabAction.Suspend:
                     if (await tab.SuspendAsync()) Engine.Log($"Suspended tab {Urls.DisplayHost(tab.Url)}");
                     break;
                 case TabAction.Discard:
-                    tab.Discard(ContentHostGrid);
-                    Engine.Log($"Discarded tab {Urls.DisplayHost(tab.Url)}");
+                    due.Add((tab, snapshot.HiddenFor));
                     break;
             }
+        }
+        // The tab unused the longest goes first, and only as many as the budget allows; the others are suspended meanwhile.
+        foreach (var (tab, _) in due.OrderByDescending(d => d.HiddenFor))
+        {
+            if (budget.Left <= 0)
+            {
+                if (await tab.SuspendAsync()) Engine.Log($"Suspended tab {Urls.DisplayHost(tab.Url)}");
+                continue;
+            }
+            budget.Left--;
+            tab.Discard(ContentHostGrid);
+            Engine.Log($"Discarded tab {Urls.DisplayHost(tab.Url)}");
         }
     }
 

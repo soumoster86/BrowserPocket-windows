@@ -305,6 +305,13 @@
                            Text="BrowsePocket adds extensions from an unpacked folder (one that has a manifest.json), not from the Chrome or Edge stores. The web engine runs an extension's background code and the scripts it puts in pages, but doesn't show its toolbar button or pop-up, so extensions that need those won't work here." />
             </StackPanel>
 
+            <!-- Memory: like Chrome's memory saver. -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="Performance" Style="{StaticResource CardTitle}" />
+                <ToggleSwitch x:Name="FreeMemoryToggle" Header="Free memory from tabs I haven't used for a long time" Toggled="OnToggle" Tag="freememory" />
+                <TextBlock Text="A tab you haven't looked at is first paused in place (it comes back instantly, without reloading). Only after about half an hour, or a quarter of an hour when Windows is short of memory, is it put away completely, and it reloads when you return. A tab playing sound, loading or downloading is never touched. Off keeps every tab as it is, which can use a lot of memory." Style="{StaticResource Hint}" />
+            </StackPanel>
+
             <!-- Downloads -->
             <StackPanel Style="{StaticResource Card}">
                 <TextBlock Text="Downloads" Style="{StaticResource CardTitle}" />

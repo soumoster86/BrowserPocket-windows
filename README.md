@@ -221,10 +221,15 @@ Built and checked in the running app:
   or referrer, at most every 30 minutes, and the last result is cached so the page draws at once. Never in private windows.
 - Reader view with Day, Sepia and Night, text size and serif, scripts off.
 - Settings: theme, search engine and custom engines, privacy switches, SmartScreen, clear on exit, site settings, downloads, reader, default browser, backup and restore, About.
-- Memory (NFR-06): hidden tabs are suspended after 5 minutes and discarded after 30, and all at
-  once when Windows reports 90% memory in use. Private tabs, and tabs playing audio, loading or
-  downloading, are never discarded; showing a tab wakes or reloads it. With three heavy tabs,
-  WebView2's private memory went from 381 MB to 352 MB (two suspended) to 218 MB (two discarded).
+- Memory (NFR-06), like Chrome's memory saver: a hidden tab is first suspended (frozen in place; it wakes when shown, with
+  no reload) after 5 minutes, and only discarded (put away to an address-only row; it reloads when shown) after 30. When
+  Windows reports 90% memory in use these become 1 and 15 minutes, and at most one tab is discarded per 30-second check,
+  the longest unused first. Before 0.9.5 every hidden tab was discarded within 30 seconds of Windows crossing 90%, so on
+  a busy PC each tab reloaded when you came back to it. Private tabs, and tabs playing audio, loading or downloading,
+  are never discarded. Settings › Performance › "Free memory from tabs I haven't used for a long time" turns discarding
+  off (suspending stays). Checked with the debug clock (`BP_FAST_TABS`) on a PC at 93% memory: a tab revisited after a
+  few scaled minutes did not reload, one idle for ~22 scaled minutes did, and discards came one at a time. With three
+  heavy tabs, WebView2's private memory went from 381 MB to 352 MB (two suspended) to 218 MB (two discarded).
 - Third-party cookies (FR-15): on by default, with a switch in Settings and a per-site exception in
   the shield panel. WebView2 has no setting for it, so the DevTools Protocol command
   `Network.setCookieControls` turns Chromium's own restriction on per tab, before the page's first

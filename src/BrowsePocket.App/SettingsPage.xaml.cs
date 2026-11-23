@@ -65,6 +65,7 @@ public sealed partial class SettingsPage : UserControl
             GpcToggle.IsOn = s.Gpc;
             NotifyToggle.IsOn = s.WebNotifications;
             ExtToggle.IsOn = s.ExtensionsEnabled;
+            FreeMemoryToggle.IsOn = s.FreeIdleTabMemory;
             SmartScreenToggle.IsOn = s.SafeBrowsing;
             LookalikeToggle.IsOn = s.LookalikeWarnings;
             IdmCard.Visibility = IdmService.Available ? Visibility.Visible : Visibility.Collapsed;
@@ -1044,6 +1045,7 @@ public sealed partial class SettingsPage : UserControl
             "tint" => s with { TintedChrome = on },
             "notify" => s with { WebNotifications = on },
             "extensions" => s with { ExtensionsEnabled = on },
+            "freememory" => s with { FreeIdleTabMemory = on },
             "homebutton" => s with { ShowHomeButton = on },
             "dashboard" => s with { ShowPrivacyDashboard = on },
             "stats" => s with { KeepPrivacyStats = on },

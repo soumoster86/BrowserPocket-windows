@@ -63,6 +63,12 @@ public sealed record Settings
     /// </summary>
     public bool ContinueWhereLeftOff { get; init; }
 
+    /// <summary>
+    /// Discard tabs that have been idle a long time (and sooner when Windows is short of memory), like Chrome's memory
+    /// saver; a discarded tab reloads when you return to it. Off keeps every tab, which may use a lot of memory.
+    /// </summary>
+    public bool FreeIdleTabMemory { get; init; } = true;
+
     /// <summary>The first-run welcome screens have been seen (or skipped).</summary>
     public bool IntroSeen { get; init; }
 

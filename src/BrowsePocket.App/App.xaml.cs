@@ -252,7 +252,8 @@ public partial class App : Application
             try
             {
                 var lowMemory = MemoryLoadPercent() >= TabLifecycle.HighMemoryLoadPercent;
-                foreach (var window in _windows.ToList()) await window.TidyTabsAsync(lowMemory, scale);
+                var budget = new BrowserWindow.DiscardBudget(lowMemory ? 1 : int.MaxValue);
+                foreach (var window in _windows.ToList()) await window.TidyTabsAsync(lowMemory, scale, budget);
             }
             finally
             {
