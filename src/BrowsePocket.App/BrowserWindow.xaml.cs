@@ -85,6 +85,8 @@ public sealed partial class BrowserWindow : Window
             Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         }
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 820));
+        // Windows open maximised; the size above is what "restore down" goes back to.
+        if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter overlapped) overlapped.Maximize();
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "BrowsePocket.ico");
         if (File.Exists(icon)) AppWindow.SetIcon(icon);
         if (isPrivate)
@@ -168,7 +170,7 @@ public sealed partial class BrowserWindow : Window
         IntroScreen.Visibility = Visibility.Collapsed;
         if (!LockService.Locked) ContentHostGrid.Visibility = Visibility.Visible;
         // A new window's cursor goes to the address bar, as everywhere else.
-        if (_current?.IsBlank == true) FocusOmnibox();
+        if (_current?.IsBlank == true) FocusOmnibox(empty: true);
         else _current?.Focus();
     }
 
@@ -415,6 +417,8 @@ public sealed partial class BrowserWindow : Window
     private static void PlaceAtCursor(BrowserWindow window)
     {
         if (!GetCursorPos(out var point)) return;
+        // A window torn off a tab is a normal-sized one, so it can sit where the tab was dropped.
+        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter overlapped) overlapped.Restore();
         // The tab strip sits near the window's top: put it under the pointer, not off to a corner.
         window.AppWindow.Move(new Windows.Graphics.PointInt32(point.X - 160, point.Y - 24));
     }
@@ -541,7 +545,7 @@ private void ReopenClosedTab()
         else if (tab.IsBlank)
         {
             LoadTopSites();
-            FocusOmnibox();
+            FocusOmnibox(empty: true);
         }
         await ShowSplitPartnerAsync(tab);
         SaveSession();
@@ -558,7 +562,7 @@ private void ReopenClosedTab()
     {
         OpenTab(null, select: true);
         HomeSearch.Text = "";
-        FocusOmnibox();
+        FocusOmnibox(empty: true);
     }
 
     private string _lastUrl = "";
@@ -929,8 +933,15 @@ private void ReopenClosedTab()
         return false;
     }
 
-    private void FocusOmnibox()
+    /// <summary>
+    /// The cursor goes to the address bar. <paramref name="empty"/> is for a blank tab: the bar is emptied first, because
+    /// while it has the cursor the toolbar leaves its text alone, and it would still hold the address of the tab before.
+    /// </summary>
+    private void FocusOmnibox() => FocusOmnibox(empty: false);
+
+    private void FocusOmnibox(bool empty)
     {
+        if (empty) Omnibox.Text = "";
         Omnibox.Focus(FocusState.Keyboard);
         _omniboxText?.SelectAll();
     }
@@ -1011,7 +1022,7 @@ private void ReopenClosedTab()
         if (!tab.IsBlank) tab.ShowHome();
         UpdateToolbar();
         LoadTopSites();
-        FocusOmnibox();
+        FocusOmnibox(empty: true);
     }
 
     // ---- Bookmarks, reading list ----------------------------------------------------------

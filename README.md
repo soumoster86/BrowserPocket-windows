@@ -91,6 +91,10 @@ Built and checked in the running app:
   BrowsePocket starts" can be set to "Continue where I left off", which reopens the last window's tabs. After a crash, or
   when BrowsePocket restarts itself (a new engine, a proxy change), the tabs come back either way. Checked by closing a
   window with three tabs and starting again, with each setting, and by killing the app; the self-restart wasn't tried.
+- Windows open maximised ("restore down" goes back to 1280 x 820). A window made by dragging a tab out keeps the normal size
+  so it can sit where the tab was dropped (not tried with a real drag).
+- A new tab's address bar is empty, also when the cursor was already in the address bar of the tab before (it used to keep
+  that tab's address, because the bar's text isn't refreshed while it has the cursor).
 - Closing the selected tab selects the tab to its left (the new first tab when the first one closes, and the left
   neighbour when the last one does). It used to select the one on the right.
 - Omnibox with suggestions from open tabs, bookmarks and history (search-engine suggestions opt-in), search words on results pages.
