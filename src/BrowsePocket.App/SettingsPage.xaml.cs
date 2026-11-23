@@ -45,6 +45,7 @@ public sealed partial class SettingsPage : UserControl
             AddressBarChoice.SelectedIndex = s.AddressBar == "BOTTOM" ? 1 : 0;
             TintToggle.IsOn = s.TintedChrome;
             FillThemes();
+            StartupChoice.SelectedIndex = s.ContinueWhereLeftOff ? 1 : 0;
             HomeButtonToggle.IsOn = s.ShowHomeButton;
             HomeChoice.SelectedIndex = Urls.IsWeb(s.HomePage) ? 1 : 0;
             HomePageRow.Visibility = HomeChoice.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -391,6 +392,13 @@ public sealed partial class SettingsPage : UserControl
         if (_loading || AddressBarChoice.SelectedIndex < 0) return;
         var place = AddressBarChoice.SelectedIndex == 1 ? "BOTTOM" : "TOP";
         Engine.UpdateSettings(s => s with { AddressBar = place });
+    }
+
+    private void OnStartupChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || StartupChoice.SelectedIndex < 0) return;
+        var keep = StartupChoice.SelectedIndex == 1;
+        Engine.UpdateSettings(s => s with { ContinueWhereLeftOff = keep });
     }
 
     private void OnHomeChoiceChanged(object sender, SelectionChangedEventArgs e)

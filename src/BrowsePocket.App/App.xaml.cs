@@ -180,9 +180,14 @@ public partial class App : Application
         };
         window.Closed += (_, _) =>
         {
-            // The last normal window keeps its tabs for next start; any other window's tabs go with it.
+            // Closing a window closes its tabs. The last normal window keeps them for next start only when the person asked
+            // to continue where they left off (or BrowsePocket is restarting itself, which must bring them back).
             var lastNormal = !window.IsPrivate && !_windows.Any(w => w != window && !w.IsPrivate);
-            if (lastNormal) SaveSession();
+            if (lastNormal)
+            {
+                if (Engine.Settings.ContinueWhereLeftOff || _restarting) SaveSession();
+                else ClearSession();
+            }
             _windows.Remove(window);
             if (!lastNormal) SaveSession();
             if (_lastActive == window) _lastActive = null;
@@ -288,13 +293,30 @@ public partial class App : Application
     public bool RestartForEngineUpdate() => Restart();
 
     /// <summary>Restarts BrowsePocket with its tabs (a new engine, or a proxy change). False when Windows refused.</summary>
+    private bool _restarting;
+
+    /// <summary>Forgets the saved tabs: the next start opens one window on the home page.</summary>
+    private static void ClearSession()
+    {
+        try
+        {
+            Engine.Sessions.Save(new Data.Session());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Engine.Log($"Session not cleared: {e.Message}");
+        }
+    }
+
     public bool Restart()
     {
+        _restarting = true;
         SaveStats();
         SaveSession();
         var reason = AppInstance.Restart("");
         // Restart only returns when it did not happen.
         Engine.Log($"Restart failed: {reason}");
+        _restarting = false;
         return false;
     }
 

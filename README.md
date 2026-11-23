@@ -86,7 +86,13 @@ java tools/interop/BackupInterop.java read tests/BrowsePocket.Core.Tests/bin/Deb
 
 Built and checked in the running app:
 
-- Tabs in the title bar, multiple and private windows, session restore, single instance (a second launch hands its link over).
+- Tabs in the title bar, multiple and private windows, single instance (a second launch hands its link over).
+- Closing a window closes its tabs, and the next start shows the home page. Settings › Home and new tab page › "When
+  BrowsePocket starts" can be set to "Continue where I left off", which reopens the last window's tabs. After a crash, or
+  when BrowsePocket restarts itself (a new engine, a proxy change), the tabs come back either way. Checked by closing a
+  window with three tabs and starting again, with each setting, and by killing the app; the self-restart wasn't tried.
+- Closing the selected tab selects the tab to its left (the new first tab when the first one closes, and the left
+  neighbour when the last one does). It used to select the one on the right.
 - Omnibox with suggestions from open tabs, bookmarks and history (search-engine suggestions opt-in), search words on results pages.
 - History (recorded on each visit, grouped by day, search, delete, clear by time range), bookmarks (star, Ctrl+D, folders, edit, move, delete, HTML import and export), reading list.
 - Blocking with per-site switch, JavaScript and pop-ups per site, permission prompts (camera, microphone, location, notifications) with remembered answers, clearing one site's data.

@@ -441,6 +441,7 @@ public sealed partial class BrowserWindow : Window
     {
         var index = _tabs.IndexOf(tab);
         if (index < 0) return;
+        SelectNeighbourBeforeClosing(tab, index);
         tab.Changed -= OnTabChanged;
         if (tab == _current) CloseReader();
         tab.Close(ContentHostGrid);
@@ -451,7 +452,7 @@ public sealed partial class BrowserWindow : Window
             Close();
             return;
         }
-        if (_current == tab) Tabs.SelectedIndex = Math.Min(index, _tabs.Count - 1);
+        if (_current == tab) Tabs.SelectedIndex = Math.Max(0, Math.Min(index - 1, _tabs.Count - 1));
         RefreshGroupLook();
         SaveSession();
     }
@@ -471,6 +472,7 @@ public sealed partial class BrowserWindow : Window
         var index = _tabs.IndexOf(tab);
         if (index < 0) return;
         if (InSplit(tab)) ExitSplit();
+        SelectNeighbourBeforeClosing(tab, index);
         StopReadingFor(tab);
         if (!IsPrivate && Urls.IsWeb(tab.Url)) _closed.Push((tab.Url, tab.Title));
         tab.Changed -= OnTabChanged;
@@ -483,12 +485,25 @@ public sealed partial class BrowserWindow : Window
             Close();
             return;
         }
-        if (_current == tab) Tabs.SelectedIndex = Math.Min(index, _tabs.Count - 1);
+        if (_current == tab) Tabs.SelectedIndex = Math.Max(0, Math.Min(index - 1, _tabs.Count - 1));
         RefreshGroupLook();
         SaveSession();
     }
 
-    private void ReopenClosedTab()
+    
+
+    /// <summary>
+    /// When the selected tab is about to close, the tab to its left is selected (the new first tab when the first one closes).
+    /// Done before the closing tab goes, so the selection moves once, straight to the right tab, instead of the tab strip
+    /// picking a neighbour first.
+    /// </summary>
+    private void SelectNeighbourBeforeClosing(BrowserTab tab, int index)
+    {
+        if (tab != _current || _tabs.Count < 2) return;
+        Tabs.SelectedItem = _tabs[index > 0 ? index - 1 : 1].Item;
+    }
+
+private void ReopenClosedTab()
     {
         if (_closed.TryPop(out var closed)) OpenTab(closed.Url, select: true, title: closed.Title);
     }

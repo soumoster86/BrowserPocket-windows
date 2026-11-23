@@ -57,6 +57,12 @@ public sealed record Settings
     /// <summary>Allow browser extensions (W-05). Off until chosen; the web engine reads it when BrowsePocket starts.</summary>
     public bool ExtensionsEnabled { get; init; }
 
+    /// <summary>
+    /// Open the tabs again next time (Windows only). Off by default: closing the last window closes its tabs and the next
+    /// start shows the home page. After a crash or a restart BrowsePocket started itself, tabs come back either way.
+    /// </summary>
+    public bool ContinueWhereLeftOff { get; init; }
+
     /// <summary>The first-run welcome screens have been seen (or skipped).</summary>
     public bool IntroSeen { get; init; }
 

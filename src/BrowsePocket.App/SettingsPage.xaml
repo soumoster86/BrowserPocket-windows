@@ -130,6 +130,11 @@
             <!-- New tab page: weather and headlines, both off until chosen. -->
             <StackPanel Style="{StaticResource Card}">
                 <TextBlock Text="Home and new tab page" Style="{StaticResource CardTitle}" />
+                <RadioButtons x:Name="StartupChoice" Header="When BrowsePocket starts" MaxColumns="2" SelectionChanged="OnStartupChanged">
+                    <x:String>Open the home page</x:String>
+                    <x:String>Continue where I left off</x:String>
+                </RadioButtons>
+                <TextBlock Text="Closing a window closes its tabs. With “Continue where I left off”, the last window's tabs open again next time. After a crash, or when BrowsePocket restarts itself, they come back either way." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="HomeButtonToggle" Header="Show the Home button" Toggled="OnToggle" Tag="homebutton" />
                 <RadioButtons x:Name="HomeChoice" Header="Home opens" SelectionChanged="OnHomeChoiceChanged" MaxColumns="2">
                     <x:String>The new-tab page</x:String>
