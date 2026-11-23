@@ -558,6 +558,19 @@ public sealed partial class BrowserWindow : Window
         SaveSession();
     }
 
+    /// <summary>
+    /// A page called window.close(). The tab closes, and if it was a pop-up its opener is selected again, so a sign-in
+    /// pop-up hands the person back to the page that asked for it. The window's last tab isn't closed by a page.
+    /// </summary>
+    public void CloseFromPage(BrowserTab tab)
+    {
+        if (!_tabs.Contains(tab)) return;
+        var opener = tab.Opener is { } weak && weak.TryGetTarget(out var o) && _tabs.Contains(o) ? o : null;
+        if (_tabs.Count == 1 && opener == null) return;
+        CloseTab(tab);
+        if (opener != null && _tabs.Contains(opener)) Tabs.SelectedItem = opener.Item;
+    }
+
     /// <summary>Brings this window forward with <paramref name="tab"/> selected (from a toast). False when the tab isn't here any more.</summary>
     public bool FocusTab(BrowserTab tab)
     {

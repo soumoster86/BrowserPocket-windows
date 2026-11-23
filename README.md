@@ -102,6 +102,14 @@ Built and checked in the running app:
   (now with the certificate wording instead of "you're offline"). A hidden background request to another server just
   fails, as in other browsers: Netflix calls privatecrosspartner.tls.prod.netflix.net, whose private certificate fails
   everywhere, and BrowsePocket used to replace the whole Netflix page with an error for it (`CertificatePolicy`).
+- Sign-in pop-ups ("Sign in with Google" and the like): a site opens another site's pop-up, you sign in there, and the
+  pop-up hands the result back to the page and closes itself. Two things broke that. A page's `window.close()` wasn't
+  handled, so the pop-up tab stayed on Google's "One moment please…" page for good; it now closes, and the tab that
+  opened it is selected again. And third-party cookie blocking had Chromium's two compatibility rules switched off
+  (its list of sites known to break, and the exception for a sign-in pop-up you interacted with); they are on now.
+  Checked with local pages: a tracker's cookie is still not sent back, and a pop-up that posts to its opener and closes
+  does both. Not checked against real Google sign-in (it needs a Google account); a site that still fails can be
+  allowed third-party cookies from its shield panel.
 - Privacy dashboard on the new-tab page (Settings › Home and new tab page, on by default): ads and trackers blocked
   over 7, 30 or 90 days, an estimate of data not downloaded (20 KB per blocked request), the last seven days as a small
   bar chart, the top trackers (and, when there's room, the top sites), and the protections in one line that opens

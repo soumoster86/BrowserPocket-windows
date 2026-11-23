@@ -118,6 +118,9 @@ public sealed class BrowserTab
     /// <summary>The per-site overrides for the page on show, read when its navigation started.</summary>
     public SiteSettings Site => _site;
 
+    /// <summary>The tab whose script opened this one as a pop-up; closing the pop-up returns to it.</summary>
+    public WeakReference<BrowserTab>? Opener { get; set; }
+
     /// <summary>The window this tab belongs to.</summary>
     public BrowserWindow Owner => _owner;
 
@@ -270,6 +273,9 @@ public sealed class BrowserTab
     /// Third-party cookies (FR-15). WebView2 has no setting for this, so the DevTools Protocol
     /// command Network.setCookieControls turns Chromium's own restriction on for this tab: a
     /// cookie set by another site is not stored or sent. The site panel can lift it per site.
+    /// Chromium's two compatibility rules stay on: the list of sites known to break, and the exception for a sign-in
+    /// pop-up (a page opens another site's pop-up and you interact with it), which "Sign in with Google" and similar rely
+    /// on. Without them the sign-in's last step can't hand its result back to the page that asked for it.
     /// </summary>
     public Task ApplyCookiePolicyAsync(CoreWebView2 core)
     {
@@ -295,7 +301,7 @@ public sealed class BrowserTab
                 _cookieControlsOn = true;
             }
             var answer = await core.CallDevToolsProtocolMethodAsync("Network.setCookieControls",
-                $"{{\"enableThirdPartyCookieRestriction\":{(restrict ? "true" : "false")},\"disableThirdPartyCookieMetadata\":true,\"disableThirdPartyCookieHeuristics\":true}}");
+                $"{{\"enableThirdPartyCookieRestriction\":{(restrict ? "true" : "false")},\"disableThirdPartyCookieMetadata\":false,\"disableThirdPartyCookieHeuristics\":false}}");
             Engine.Log($"Cookie restriction {(restrict ? "on" : "off")} for {Urls.DisplayHost(Url)} -> {answer}");
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
@@ -391,6 +397,8 @@ public sealed class BrowserTab
         };
         core.FaviconChanged += async (_, _) => await LoadFaviconAsync(core);
         core.NewWindowRequested += OnNewWindowRequested;
+        // A page closing itself with window.close(): a sign-in pop-up does this when it has finished.
+        core.WindowCloseRequested += (_, _) => _owner.CloseFromPage(this);
         core.PermissionRequested += OnPermissionRequested;
         core.NotificationReceived += OnNotificationReceived;
         core.ContextMenuRequested += OnContextMenuRequested;
@@ -1051,6 +1059,7 @@ public sealed class BrowserTab
         try
         {
             var tab = _owner.OpenTab(null, select: true, opener: this);
+            tab.Opener = new WeakReference<BrowserTab>(this);
             await tab.EnsureViewAsync(_owner.ContentHost);
             e.NewWindow = tab._view!.CoreWebView2;
             e.Handled = true;
