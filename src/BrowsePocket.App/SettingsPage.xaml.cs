@@ -1274,7 +1274,7 @@ public sealed partial class SettingsPage : UserControl
             // Saved site icons show where you've been too (they come back as you visit sites again).
             Engine.ClearIcons();
             // The dashboard's counts name sites like history does, so they go with it (whole days: they're kept per day).
-            Engine.Stats.Clear(span == null ? null : DateOnly.FromDateTime(DateTime.Now - span.Value));
+            Engine.Stats.ForgetNames(span == null ? null : DateOnly.FromDateTime(DateTime.Now - span.Value));
             App.SaveStats();
         }
         if (downloads.IsChecked == true) Engine.Downloads.ClearFinished();

@@ -214,7 +214,7 @@ public partial class App : Application
     {
         if (Engine.Settings.ClearHistoryOnExit)
         {
-            Engine.Stats.Clear(null);
+            Engine.Stats.ForgetNames(null);
             Engine.ClearIcons();
         }
         SaveStats();

@@ -125,7 +125,10 @@ Built and checked in the running app:
   bar chart, the top trackers (and, when there's room, the top sites), and the protections in one line that opens
   Privacy settings. Beside the weather when both are on and the page is wide enough, else one above the other. Counts
   are kept on this PC only (`PrivacyStats`, privacy-stats.json, 90 days plus an all-time total), name sites like
-  history does and so are cleared with history; private windows never count. Counting can be turned off or reset.
+  history does, so clearing history (the button, or "Clear history when the last window closes") removes those names; the
+  totals (how many were blocked each day, and in all) name no site and stay, and only "Reset the counts" removes them.
+  Private windows never count. Counting can be turned off or reset. Checked by closing a window with clear-on-exit on:
+  the daily and all-time totals were unchanged and the 132 site and tracker names were gone.
 - Top sites come first on the new-tab page, under the search box, and show each site's own icon. The icon is the one
   the web engine already loaded when you visited the site in a normal window, kept on this PC (icons folder,
   `SiteIcons`); nothing is fetched for it, so no icon service learns your sites. A site not visited since keeps its

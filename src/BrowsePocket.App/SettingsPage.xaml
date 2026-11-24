@@ -208,7 +208,7 @@
                 <TextBlock Text="Stops you for a moment before a site whose name imitates a well-known one, such as paypa1.com. BrowsePocket checks this on your PC; nothing is sent anywhere." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="StatsToggle" Header="Count blocked ads and trackers for the dashboard" Toggled="OnToggle" Tag="stats" />
                 <Button Content="Reset the counts" Click="OnResetStats" />
-                <TextBlock Text="The counts name the sites you were on, like history, so clearing history clears them too. Private windows are never counted." Style="{StaticResource Hint}" />
+                <TextBlock Text="The lists of sites and trackers name the sites you were on, like history, so clearing history removes those names. How many were blocked each day stays, and the Reset the counts button removes that too. Private windows are never counted." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="ClearOnExitToggle" Header="Clear history when the last window closes" Toggled="OnToggle" Tag="clearonexit" />
                 <Button Content="Clear browsing data…" Click="OnClearData" />
                 <TextBlock x:Name="BlockerStatus" Style="{StaticResource Hint}" />

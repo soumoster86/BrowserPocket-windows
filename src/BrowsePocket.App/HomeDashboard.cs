@@ -44,7 +44,7 @@ public sealed partial class BrowserWindow
             : "Counted on this PC only.";
         ToolTipService.SetToolTip(PrivacyFoot,
             $"Data not downloaded is an estimate of {PrivacyStats.EstimatedBytesPerRequest / 1024} KB for each blocked request. "
-            + "The counts stay on this PC, are cleared with history, and never include private windows.");
+            + "The counts stay on this PC and never include private windows. Clearing history removes the site and tracker names; the totals stay.");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PrivacyCard,
             $"Privacy: {summary.Blocked:N0} ads and trackers blocked in the last {days} days");
     }

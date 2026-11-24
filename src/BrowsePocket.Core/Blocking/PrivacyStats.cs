@@ -17,8 +17,9 @@ public sealed record PrivacySummary(
 
 /// <summary>
 /// Counts of blocked ads and trackers for the new-tab privacy dashboard, kept only on this PC (privacy-stats.json).
-/// Days are kept for <see cref="KeepDays"/> days, plus an all-time total. It names the sites you were on, like
-/// history does, so it is cleared with history; private windows never add to it.
+/// Days are kept for <see cref="KeepDays"/> days, plus an all-time total. The names of the sites you were on and of the
+/// trackers are like history, so they go when history is cleared; the totals (how many were blocked each day) name no
+/// site, so they stay. Private windows never add to it.
 /// </summary>
 public sealed class PrivacyStats
 {
@@ -96,7 +97,29 @@ public sealed class PrivacyStats
         }
     }
 
-    /// <summary>Forgets the days from <paramref name="from"/> on (with history), or everything when null.</summary>
+    /// <summary>
+    /// Forgets the names of sites and trackers on the days from <paramref name="from"/> on (everything when null), as clearing
+    /// history does, and keeps how many were blocked each day and in all. Returns how many days lost their names.
+    /// </summary>
+    public int ForgetNames(DateOnly? from)
+    {
+        lock (_lock)
+        {
+            var key = from == null ? "" : Key(from.Value);
+            var changed = 0;
+            foreach (var (day, counts) in _store.Days)
+            {
+                if (string.CompareOrdinal(day, key) < 0 || (counts.Sites.Count == 0 && counts.Trackers.Count == 0)) continue;
+                counts.Sites.Clear();
+                counts.Trackers.Clear();
+                changed++;
+            }
+            if (changed > 0) _dirty = true;
+            return changed;
+        }
+    }
+
+    /// <summary>Forgets the days from <paramref name="from"/> on, with their totals, or everything when null (the "Reset the counts" button).</summary>
     public void Clear(DateOnly? from)
     {
         lock (_lock)
