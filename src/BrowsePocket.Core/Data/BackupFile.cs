@@ -84,10 +84,12 @@ public static partial class BackupFile
 
     public static string NewArchiveName() => $"{Guid.NewGuid():D}.mht";
 
+    private const int InMemoryReadLimit = 32 * 1024 * 1024;
+
     /// <summary>
     /// Writes a backup to <paramref name="output"/>. <paramref name="archiveFile"/> maps a reading
     /// item's archive name to the file on disk, or null when it is missing. An empty password
-    /// writes a plain ZIP.
+    /// writes a plain ZIP. Streams directly without writing plaintext temporary files to disk.
     /// </summary>
     public static void Write(Stream output, BackupData data, bool includeHistory, bool includeArchives, string password,
         Func<string, string?>? archiveFile = null, long? createdAt = null)
@@ -98,11 +100,22 @@ public static partial class BackupFile
         var manifest = new BackupManifest(BackupManifest.AppName, BackupManifest.CurrentSchema,
             createdAt ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), includeHistory, includeArchives, Platform);
 
-        var temp = Path.GetTempFileName();
+        Stream targetStream = output;
+        CipherWriteStream? encryptedStream = null;
         try
         {
-            using (var file = File.Create(temp))
-            using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
+            if (password.Length > 0)
+            {
+                var salt = RandomNumberGenerator.GetBytes(16);
+                var iv = RandomNumberGenerator.GetBytes(12);
+                output.Write(Encoding.ASCII.GetBytes(Magic));
+                output.Write(salt);
+                output.Write(iv);
+                encryptedStream = new CipherWriteStream(output, Cipher(password, salt, iv, encrypt: true));
+                targetStream = encryptedStream;
+            }
+
+            using (var zip = new ZipArchive(targetStream, ZipArchiveMode.Create, leaveOpen: true))
             {
                 WriteEntry(zip, ManifestEntry, JsonSerializer.SerializeToUtf8Bytes(manifest, Json));
                 WriteEntry(zip, DataEntry, JsonSerializer.SerializeToUtf8Bytes(Normalise(data), Json));
@@ -121,25 +134,11 @@ public static partial class BackupFile
                 }
             }
 
-            using var plain = File.OpenRead(temp);
-            if (password.Length == 0)
-            {
-                plain.CopyTo(output);
-            }
-            else
-            {
-                var salt = RandomNumberGenerator.GetBytes(16);
-                var iv = RandomNumberGenerator.GetBytes(12);
-                output.Write(Encoding.ASCII.GetBytes(Magic));
-                output.Write(salt);
-                output.Write(iv);
-                var cipher = Cipher(password, salt, iv, encrypt: true);
-                Pump(plain, output, cipher, long.MaxValue);
-            }
+            encryptedStream?.Finish();
         }
         finally
         {
-            File.Delete(temp);
+            encryptedStream?.Dispose();
         }
     }
 
@@ -157,43 +156,45 @@ public static partial class BackupFile
     /// Reads and checks a backup. Offline copies are copied into <paramref name="stagingDirectory"/>
     /// under new names; the caller moves them into place once its database transaction commits, or
     /// deletes them. Nothing is trusted until the whole file has decrypted and its tag checked out.
+    /// Decrypted bytes stay in memory (or an ephemeral-key encrypted spill file if huge), never as plaintext in %TEMP%.
     /// </summary>
-    public static ReadBackup Read(Stream input, string password, string stagingDirectory)
+    public static ReadBackup Read(Stream input, string password, string stagingDirectory) =>
+        Read(input, password, stagingDirectory, InMemoryReadLimit);
+
+    internal static ReadBackup Read(Stream input, string password, string stagingDirectory, int inMemoryLimit)
     {
-        var temp = Path.GetTempFileName();
+        using var plain = new ProtectedTempStream(inMemoryLimit);
         var staged = new Dictionary<string, string>();
         var ok = false;
         try
         {
-            using (var plain = File.Create(temp))
+            var header = new byte[Magic.Length];
+            var read = ReadUpTo(input, header);
+            if (read == Magic.Length && Encoding.ASCII.GetString(header) == Magic)
             {
-                var header = new byte[Magic.Length];
-                var read = ReadUpTo(input, header);
-                if (read == Magic.Length && Encoding.ASCII.GetString(header) == Magic)
+                if (password.Length == 0) throw new BackupException("This backup is protected. Enter its password.");
+                var salt = ReadExactly(input, 16);
+                var iv = ReadExactly(input, 12);
+                try
                 {
-                    if (password.Length == 0) throw new BackupException("This backup is protected. Enter its password.");
-                    var salt = ReadExactly(input, 16);
-                    var iv = ReadExactly(input, 12);
-                    try
-                    {
-                        Pump(input, plain, Cipher(password, salt, iv, encrypt: false), MaxTotal);
-                    }
-                    catch (InvalidCipherTextException e)
-                    {
-                        throw new BackupException("Incorrect password, or the backup is damaged.", e);
-                    }
+                    Pump(input, plain, Cipher(password, salt, iv, encrypt: false), MaxTotal);
                 }
-                else
+                catch (InvalidCipherTextException e)
                 {
-                    plain.Write(header, 0, read);
-                    CopyBounded(input, plain, MaxTotal - read);
+                    throw new BackupException("Incorrect password, or the backup is damaged.", e);
                 }
             }
+            else
+            {
+                plain.Write(header, 0, read);
+                CopyBounded(input, plain, MaxTotal - read);
+            }
 
+            plain.Position = 0;
             ZipArchive zip;
             try
             {
-                zip = ZipFile.OpenRead(temp);
+                zip = new ZipArchive(plain, ZipArchiveMode.Read, leaveOpen: true);
             }
             catch (InvalidDataException e)
             {
@@ -253,7 +254,6 @@ public static partial class BackupFile
         }
         finally
         {
-            File.Delete(temp);
             if (!ok) foreach (var file in staged.Values) File.Delete(file);
         }
     }
@@ -352,5 +352,199 @@ public static partial class BackupFile
         var bytes = new byte[length];
         if (ReadUpTo(input, bytes) != length) throw new BackupException("This backup file is incomplete.");
         return bytes;
+    }
+
+    /// <summary>Streams ciphertext directly into an output stream without buffering plaintext on disk.</summary>
+    private sealed class CipherWriteStream(Stream inner, IBufferedCipher cipher) : Stream
+    {
+        private bool _finished;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (count == 0) return;
+            var result = cipher.ProcessBytes(buffer, offset, count);
+            if (result is { Length: > 0 }) inner.Write(result, 0, result.Length);
+        }
+
+        public void Finish()
+        {
+            if (_finished) return;
+            _finished = true;
+            var final = cipher.DoFinal();
+            if (final.Length > 0) inner.Write(final, 0, final.Length);
+            inner.Flush();
+        }
+    }
+
+    /// <summary>
+    /// Seekable plaintext buffer kept in RAM up to <paramref name="memoryLimit"/> bytes; larger backups spill
+    /// into a DeleteOnClose file encrypted with an ephemeral 256-bit AES-CTR key kept only in memory.
+    /// </summary>
+    private sealed class ProtectedTempStream(int memoryLimit) : Stream
+    {
+        private MemoryStream? _memory = new();
+        private FileStream? _disk;
+        private Aes? _aes;
+        private ICryptoTransform? _ecb;
+        private byte[]? _nonce;
+        private long _position;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => true;
+        public override long Length => _disk?.Length ?? _memory!.Length;
+
+        public override long Position
+        {
+            get => _position;
+            set => Seek(value, SeekOrigin.Begin);
+        }
+
+        public override void Flush() => _disk?.Flush();
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            var next = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => _position + offset,
+                SeekOrigin.End => Length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin)),
+            };
+            if (next < 0) throw new IOException("Seek before beginning.");
+            _position = next;
+            if (_disk != null) _disk.Position = next;
+            else _memory!.Position = next;
+            return _position;
+        }
+
+        public override void SetLength(long value)
+        {
+            if (_disk == null && value > memoryLimit) SpillToDisk();
+            if (_disk != null) _disk.SetLength(value);
+            else _memory!.SetLength(value);
+            if (_position > value) _position = value;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_disk == null)
+            {
+                _memory!.Position = _position;
+                var read = _memory.Read(buffer, offset, count);
+                _position += read;
+                return read;
+            }
+            _disk.Position = _position;
+            var n = _disk.Read(buffer, offset, count);
+            if (n > 0)
+            {
+                TransformCtr(buffer, offset, n, _position);
+                _position += n;
+            }
+            return n;
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (count == 0) return;
+            if (_disk == null && _position + count > memoryLimit) SpillToDisk();
+            if (_disk == null)
+            {
+                _memory!.Position = _position;
+                _memory.Write(buffer, offset, count);
+                _position += count;
+                return;
+            }
+            var copy = new byte[count];
+            Buffer.BlockCopy(buffer, offset, copy, 0, count);
+            TransformCtr(copy, 0, count, _position);
+            _disk.Position = _position;
+            _disk.Write(copy, 0, count);
+            CryptographicOperations.ZeroMemory(copy);
+            _position += count;
+        }
+
+        private void SpillToDisk()
+        {
+            var key = RandomNumberGenerator.GetBytes(32);
+            _nonce = RandomNumberGenerator.GetBytes(12);
+            _aes = Aes.Create();
+            _aes.Key = key;
+            _aes.Mode = CipherMode.ECB;
+            _aes.Padding = PaddingMode.None;
+            _ecb = _aes.CreateEncryptor();
+            CryptographicOperations.ZeroMemory(key);
+
+            var path = Path.Combine(Path.GetTempPath(), $"bp-{Guid.NewGuid():N}.tmp");
+            _disk = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 32_768, FileOptions.DeleteOnClose);
+
+            var existing = _memory!.GetBuffer();
+            var len = (int)_memory.Length;
+            if (len > 0)
+            {
+                var copy = new byte[len];
+                Buffer.BlockCopy(existing, 0, copy, 0, len);
+                TransformCtr(copy, 0, len, 0);
+                _disk.Write(copy, 0, len);
+                CryptographicOperations.ZeroMemory(copy);
+            }
+            CryptographicOperations.ZeroMemory(existing);
+            _memory.Dispose();
+            _memory = null;
+            _disk.Position = _position;
+        }
+
+        private void TransformCtr(byte[] buffer, int offset, int count, long streamOffset)
+        {
+            var counter = new byte[16];
+            var keystream = new byte[16];
+            Buffer.BlockCopy(_nonce!, 0, counter, 0, 12);
+            var blockIndex = streamOffset >> 4;
+            var inBlock = (int)(streamOffset & 15);
+            var processed = 0;
+            while (processed < count)
+            {
+                var idx = (uint)blockIndex;
+                counter[12] = (byte)(idx >> 24);
+                counter[13] = (byte)(idx >> 16);
+                counter[14] = (byte)(idx >> 8);
+                counter[15] = (byte)idx;
+                _ecb!.TransformBlock(counter, 0, 16, keystream, 0);
+                var take = Math.Min(16 - inBlock, count - processed);
+                for (var i = 0; i < take; i++) buffer[offset + processed + i] ^= keystream[inBlock + i];
+                processed += take;
+                blockIndex++;
+                inBlock = 0;
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (_memory != null)
+                {
+                    CryptographicOperations.ZeroMemory(_memory.GetBuffer());
+                    _memory.Dispose();
+                    _memory = null;
+                }
+                _disk?.Dispose();
+                _ecb?.Dispose();
+                _aes?.Dispose();
+                if (_nonce != null) CryptographicOperations.ZeroMemory(_nonce);
+            }
+            base.Dispose(disposing);
+        }
     }
 }

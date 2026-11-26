@@ -185,6 +185,12 @@ public static class Engine
             AdditionalBrowserArguments = string.Join(' ', StartedProxy.EngineArguments()),
         };
         var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(DataDirectory, "EBWebView"), options);
+        environment.BrowserProcessExited += (_, e) =>
+        {
+            if (e.BrowserProcessExitKind != CoreWebView2BrowserProcessExitKind.Failed) return;
+            var processId = e.BrowserProcessId;
+            App.Current?.RunOnUi(() => App.Current?.RecoverBrowserProcess(processId));
+        };
         // Windows updates the engine in the background; this process keeps running the old one until it restarts.
         environment.NewBrowserVersionAvailable += (_, _) => MarkEngineUpdateReady("a newer version was installed");
 #if DEBUG

@@ -19,6 +19,16 @@ public static class ExtensionsHost
     public static string Folder => Path.Combine(Engine.DataDirectory, "extensions");
 
     private static Microsoft.UI.Xaml.Controls.WebView2? _holder;
+    private static uint _holderProcessId;
+
+    internal static void CloseProfileHolder(uint processId)
+    {
+        if (_holder is not { } view || _holderProcessId != processId) return;
+        _holder = null;
+        _holderProcessId = 0;
+        if (view.Parent is Microsoft.UI.Xaml.Controls.Panel parent) parent.Children.Remove(view);
+        view.Close();
+    }
 
     /// <summary>
     /// The normal profile only exists once a page has been opened. To list or add extensions before that, a small hidden
@@ -39,6 +49,7 @@ public static class ExtensionsHost
             options.ProfileName = "Default";
             await view.EnsureCoreWebView2Async(environment, options);
             _holder = view;
+            _holderProcessId = view.CoreWebView2.BrowserProcessId;
             Engine.NormalProfile ??= view.CoreWebView2.Profile;
 #if DEBUG
             DebugAdd();
@@ -126,6 +137,7 @@ public static class ExtensionsHost
         // One at a time, so a double click can't add it twice.
         if (!await Adding.WaitAsync(0)) return (null, "An extension is being added already.");
         var target = Path.Combine(Folder, Guid.NewGuid().ToString("N")[..12]);
+        CoreWebView2BrowserExtension? installed = null;
         try
         {
             if ((await ListAsync()).Any(e => e.Name.Equals(info.Name, StringComparison.CurrentCultureIgnoreCase)))
@@ -136,14 +148,23 @@ public static class ExtensionsHost
                 TryDelete(target);
                 return (null, problem);
             }
-            var extension = await profile.AddBrowserExtensionAsync(target);
-            // Remembered next to the copy, so removing the extension can delete exactly its own folder.
-            await File.WriteAllTextAsync(Path.Combine(target, IdFile), extension.Id);
-            return (extension, null);
+            installed = await profile.AddBrowserExtensionAsync(target);
+            // WebView2 monitors the installed directory. Keep app metadata beside it.
+            await File.WriteAllTextAsync(target + IdFile, installed.Id);
+            return (installed, null);
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             Engine.Log($"Adding an extension failed: {e.Message}");
+            if (installed != null)
+            {
+                try { await installed.RemoveAsync(); }
+                catch (Exception rollback) when (rollback is System.Runtime.InteropServices.COMException or InvalidOperationException)
+                {
+                    Engine.Log($"Extension cleanup failed: {rollback.Message}");
+                    return (installed, "The extension was added, but BrowsePocket couldn't save its installation details.");
+                }
+            }
             TryDelete(target);
             return (null, "Windows' web engine wouldn't add it: " + e.Message);
         }
@@ -196,7 +217,7 @@ public static class ExtensionsHost
         return Copy(new DirectoryInfo(source), target);
     }
 
-    /// <summary>Deletes the copy BrowsePocket made for an extension (found by the id file inside it), never anything else.</summary>
+    /// <summary>Deletes the managed copy. Older installs stored the marker inside the extension.</summary>
     private static void DeleteCopyOf(string id)
     {
         try
@@ -204,8 +225,11 @@ public static class ExtensionsHost
             if (!Directory.Exists(Folder)) return;
             foreach (var dir in Directory.GetDirectories(Folder))
             {
-                var marker = Path.Combine(dir, IdFile);
-                if (File.Exists(marker) && File.ReadAllText(marker).Trim() == id) TryDelete(dir);
+                var sidecar = dir + IdFile;
+                var marker = File.Exists(sidecar) ? sidecar : Path.Combine(dir, IdFile);
+                if (!File.Exists(marker) || File.ReadAllText(marker).Trim() != id) continue;
+                TryDelete(dir);
+                if (!Directory.Exists(dir) && marker == sidecar) File.Delete(sidecar);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

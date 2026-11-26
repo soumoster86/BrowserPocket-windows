@@ -50,7 +50,7 @@ public sealed partial class BrowserWindow
             }
             var folders = items.OfType<StorageFolder>().Count();
             var point = e.GetPosition(ContentHostGrid);
-            Engine.Log($"Dropped {files.Count} file(s), {folders} folder(s) at {point.X:0},{point.Y:0}");
+            if (!IsPrivate) Engine.Log($"Dropped {files.Count} file(s), {folders} folder(s) at {point.X:0},{point.Y:0}");
             if (files.Count == 0)
             {
                 if (folders > 0) ShowNote("BrowsePocket can't open folders. Drop files instead.");
@@ -70,7 +70,7 @@ public sealed partial class BrowserWindow
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             // A drag from some other program can hand over items that can't be read: say so, never crash.
-            Engine.Log($"Drop failed: {ex.GetType().Name}: {ex.Message}");
+            if (!IsPrivate) Engine.Log($"Drop failed: {ex.GetType().Name}: {ex.Message}");
             ShowNote("BrowsePocket couldn't read what was dropped.");
         }
         finally
@@ -84,7 +84,7 @@ public sealed partial class BrowserWindow
         // A web page that takes drops (an upload box, a file input) gets the files first.
         if (tab.Page == InternalPage.None && !tab.IsBlank && await tab.OfferFilesToPageAsync(files, x, y))
         {
-            Engine.Log("Dropped files were taken by the page");
+            tab.Log("Dropped files were taken by the page");
             return;
         }
         var unsupported = new List<string>();

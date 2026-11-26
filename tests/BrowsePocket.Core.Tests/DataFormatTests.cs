@@ -82,6 +82,22 @@ public sealed class DataFormatTests : IDisposable
         Assert.Equal("MIME-Version: 1.0\r\n\r\nsaved", File.ReadAllText(Assert.Single(backup.StagedArchives).Value));
     }
 
+    [Fact]
+    public void LargeBackupsSpillThroughEncryptedTempStreamWithoutPlaintextOnDisk()
+    {
+        var mht = Path.Combine(_dir, "page.mht");
+        var largeContent = new string('A', 4096) + "MIME-END";
+        File.WriteAllText(mht, largeContent);
+        var bytes = new MemoryStream();
+        BackupFile.Write(bytes, Sample(), includeHistory: true, includeArchives: true, "strong-passphrase", _ => mht);
+
+        bytes.Position = 0;
+        // Tiny inMemoryLimit forces ProtectedTempStream to spill to its ephemeral AES-CTR temp file.
+        var backup = BackupFile.Read(bytes, "strong-passphrase", Path.Combine(_dir, "staged-spill"), inMemoryLimit: 128);
+        Assert.Equal(Sample().BookmarkList, backup.Data.BookmarkList);
+        Assert.Equal(largeContent, File.ReadAllText(Assert.Single(backup.StagedArchives).Value));
+    }
+
     /// <summary>
     /// With BP_INTEROP_OUT set, writes an encrypted Windows backup there for
     /// tools/interop/BackupInterop.java to read with Android's crypto calls.

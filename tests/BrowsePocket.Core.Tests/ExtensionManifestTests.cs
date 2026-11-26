@@ -5,6 +5,16 @@ namespace BrowsePocket.Core.Tests;
 
 public class ExtensionManifestTests
 {
+    [Theory]
+    [InlineData(3, "action")]
+    [InlineData(2, "browser_action")]
+    [InlineData(2, "page_action")]
+    public void DetectsToolbarActions(int version, string action)
+    {
+        var json = $$"""{"manifest_version":{{version}},"name":"Toolbar test","{{action}}":{} }""";
+        Assert.True(ExtensionManifest.Parse(json, "test")!.HasToolbarAction);
+    }
+
     private const string Simple = """
         { "manifest_version": 3, "name": "Page banner", "version": "1.2", "description": "Adds a banner.",
           "permissions": ["storage", "activeTab"],

@@ -31,8 +31,9 @@ public sealed record SiteSettings(
     bool? Popups = null,
     bool? Autoplay = null,
     long UpdatedAt = 0,
-    // Windows only: web notifications. Android ignores the extra key in a backup.
-    bool? Notifications = null)
+    // Windows only: web notifications and clipboard access. Android ignores the extra keys in a backup.
+    bool? Notifications = null,
+    bool? Clipboard = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsDefault => this with { Origin = "", UpdatedAt = 0 } == new SiteSettings("");

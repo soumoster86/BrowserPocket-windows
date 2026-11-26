@@ -16,7 +16,16 @@ public static class Program
     private static int Main(string[] args)
     {
         WinRT.ComWrappersSupport.InitializeComWrappers();
-        var main = AppInstance.FindOrRegisterForKey("BrowsePocket.Main");
+        var instanceKey = "BrowsePocket.Main";
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("BP_DATA_DIR") is { Length: > 0 } directory)
+        {
+            var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)).ToUpperInvariant();
+            var digest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(path));
+            instanceKey += "." + Convert.ToHexString(digest.AsSpan(0, 16));
+        }
+#endif
+        var main = AppInstance.FindOrRegisterForKey(instanceKey);
         if (!main.IsCurrent)
         {
             var activation = AppInstance.GetCurrent().GetActivatedEventArgs();

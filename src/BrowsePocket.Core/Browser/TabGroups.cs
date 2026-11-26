@@ -3,7 +3,7 @@ using BrowsePocket.Ui;
 namespace BrowsePocket.Browser;
 
 /// <summary>A named, coloured set of tabs in one window (FR-07). The Id ties tabs to it; the name and colour are the person's.</summary>
-public sealed record TabGroup(string Id, string Name, string Colour);
+public sealed record TabGroup(string Id, string Name, string Colour, bool Collapsed = false);
 
 /// <summary>The colours a group can have. Each is mid-tone, so white text reads on it and a faint tint of it sits well on a tab in light or dark.</summary>
 public static class TabGroupColours
@@ -81,7 +81,7 @@ public static class TabGroupLayout
         foreach (var g in saved ?? [])
         {
             if (string.IsNullOrWhiteSpace(g.Id) || groups.Any(x => x.Id == g.Id)) continue;
-            groups.Add(new TabGroup(g.Id, CleanName(g.Name), TabGroupColours.Normalize(g.Colour)));
+            groups.Add(new TabGroup(g.Id, CleanName(g.Name), TabGroupColours.Normalize(g.Colour), g.Collapsed));
         }
         var ids = groups.Select(g => g.Id).ToHashSet();
         return (groups, tabGroups.Select(g => g != null && ids.Contains(g) ? g : null).ToList());

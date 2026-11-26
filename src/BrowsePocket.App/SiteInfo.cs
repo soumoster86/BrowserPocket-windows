@@ -39,6 +39,14 @@ public static class SiteInfo
             on => window.UpdateSite(tab, s => s with { Javascript = on ? null : false })));
         panel.Children.Add(Toggle("Allow pop-ups without a click", site.Popups == true, editable,
             on => window.UpdateSite(tab, s => s with { Popups = on ? true : null }, reload: false)));
+        var origin = Urls.Origin(tab.Url);
+        panel.Children.Add(Toggle("Keep this site active in the background",
+            Engine.Settings.KeepActiveSites.Contains(origin, StringComparer.OrdinalIgnoreCase), editable && origin.Length > 0,
+            on => Engine.UpdateSettings(s => s with
+            {
+                KeepActiveSites = on ? [.. s.KeepActiveSites.Except([origin], StringComparer.OrdinalIgnoreCase), origin]
+                    : [.. s.KeepActiveSites.Except([origin], StringComparer.OrdinalIgnoreCase)],
+            })));
 
         // Chromium's forced dark for a site that has no dark design; one with its own dark design keeps it.
         panel.Children.Add(Toggle("Dark mode for this site", site.Darkening == true, editable,
@@ -53,6 +61,7 @@ public static class SiteInfo
                      (CoreWebView2PermissionKind.Microphone, "Microphone"),
                      (CoreWebView2PermissionKind.Geolocation, "Location"),
                      (CoreWebView2PermissionKind.Notifications, "Notifications"),
+                     (CoreWebView2PermissionKind.ClipboardRead, "Clipboard"),
                      (CoreWebView2PermissionKind.Autoplay, "Autoplay of media"),
                  })
         {

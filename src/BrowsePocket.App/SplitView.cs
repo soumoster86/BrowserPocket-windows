@@ -5,6 +5,15 @@ using Microsoft.UI.Xaml.Input;
 
 namespace BrowsePocket.App;
 
+/// <summary>A grid that exposes the horizontal resize cursor for the split-view divider.</summary>
+public sealed partial class SplitterGrip : Grid
+{
+    public SplitterGrip()
+    {
+        ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
+    }
+}
+
 /// <summary>
 /// Split view: two tabs side by side in one window. Each side is an ordinary tab (it keeps its own history,
 /// zoom and place in the tab strip); the window shows both pages, and the side you last clicked into is the
@@ -114,7 +123,7 @@ public sealed partial class BrowserWindow
         SplitMenuItem.Text = on ? "Close split view" : "Split view";
 
         var activeColumn = on && _current == _splitRight ? RightColumn : LeftColumn;
-        foreach (var overlay in new FrameworkElement[] { NewTabPage, Library, SettingsView, ReaderPanel, ErrorPanel })
+        foreach (var overlay in new FrameworkElement[] { NewTabPage, Library, SettingsView, AboutView, ReaderPanel, ErrorPanel })
             Grid.SetColumn(overlay, on ? activeColumn : 0);
         PaneRing.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumn(PaneRing, activeColumn);

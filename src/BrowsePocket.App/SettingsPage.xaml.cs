@@ -59,6 +59,7 @@ public sealed partial class SettingsPage : UserControl
             SuggestionsToggle.IsOn = s.SearchSuggestions;
             BlockingToggle.IsOn = s.Blocking;
             BannersToggle.IsOn = s.HideCookieBanners;
+            StripParamsToggle.IsOn = s.StripTrackingParams;
             HttpsToggle.IsOn = s.HttpsOnly;
             Cookies3pToggle.IsOn = s.Block3pCookies;
             PasswordsToggle.IsOn = s.SavePasswords;
@@ -72,6 +73,9 @@ public sealed partial class SettingsPage : UserControl
             IdmDownloadsToggle.IsOn = s.SendDownloadsToIdm;
             IdmBarToggle.IsOn = s.IdmMediaBar;
             ClearOnExitToggle.IsOn = s.ClearHistoryOnExit;
+            ClearCookiesOnExitToggle.IsOn = s.ClearCookiesOnExit;
+            ClearCacheOnExitToggle.IsOn = s.ClearCacheOnExit;
+            DevToolsToggle.IsOn = s.DevToolsEnabled;
             AskWhereToggle.IsOn = s.AskWhereToSave;
             ReaderThemeChoice.SelectedItem = ReaderThemeChoice.Items.Contains(s.ReaderTheme) ? s.ReaderTheme : "Auto";
             ReaderSize.Value = s.ReaderFontSize;
@@ -327,6 +331,8 @@ public sealed partial class SettingsPage : UserControl
         var lines = new StackPanel { Spacing = 6, Width = 440 };
         lines.Children.Add(new TextBlock { Text = $"{info.Name} {info.Version}".Trim(), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         if (info.Description.Length > 0) lines.Children.Add(new TextBlock { Text = info.Description, Opacity = 0.8, TextWrapping = TextWrapping.Wrap });
+        if (info.HasToolbarAction)
+            lines.Children.Add(new TextBlock { Text = "BrowsePocket can't show this extension's toolbar button or popup. Features that need them may be unavailable.", TextWrapping = TextWrapping.Wrap });
         if (ExtensionManifest.IsPowerful(info))
             lines.Children.Add(new TextBlock { Text = "This extension asks for a lot of access. Only add it if you trust where it came from.", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         lines.Children.Add(new TextBlock { Text = "It will be able to:", Margin = new Thickness(0, 6, 0, 0) });
@@ -341,7 +347,7 @@ public sealed partial class SettingsPage : UserControl
         if (await Owner.ShowDialogAsync(dialog) != ContentDialogResult.Primary) return;
         await ExtensionsHost.EnsureProfileAsync(Owner.ContentHost);
         var (extension, addProblem) = await ExtensionsHost.AddAsync(folder.Path, info);
-        SayExt(extension != null ? $"{extension.Name} was added. Pages already open pick it up when they reload." : addProblem ?? "It couldn't be added.");
+        SayExt(addProblem ?? (extension != null ? $"{extension.Name} was added. Pages already open pick it up when they reload." : "It couldn't be added."));
         await RefreshExtensionsAsync();
     }
 
@@ -703,6 +709,8 @@ public sealed partial class SettingsPage : UserControl
         Permission("Microphone", s.Microphone);
         Permission("Location", s.Location);
         Permission("Notifications", s.Notifications);
+        Permission("Clipboard", s.Clipboard);
+        Permission("Autoplay", s.Autoplay);
         if (s.TextZoom is { } zoom && zoom != 100) parts.Add($"Text size {zoom}%");
         return parts.Count == 0 ? "From the phone app" : string.Join(" · ", parts);
     }
@@ -854,7 +862,7 @@ public sealed partial class SettingsPage : UserControl
     private sealed class PlaceRow(BrowsePocket.Feeds.WeatherPlace place)
     {
         public BrowsePocket.Feeds.WeatherPlace Place { get; } = place;
-        public override string ToString() => place.Label;
+        public override string ToString() => Place.Label;
     }
 
     // ---- AI -----------------------------------------------------------------------------------------
@@ -1028,6 +1036,7 @@ public sealed partial class SettingsPage : UserControl
             "suggestions" => s with { SearchSuggestions = on },
             "blocking" => s with { Blocking = on },
             "banners" => s with { HideCookieBanners = on },
+            "stripparams" => s with { StripTrackingParams = on },
             "https" => s with { HttpsOnly = on },
             "cookies3p" => s with { Block3pCookies = on },
             "passwords" => s with { SavePasswords = on },
@@ -1039,6 +1048,9 @@ public sealed partial class SettingsPage : UserControl
             "idmdownloads" => s with { SendDownloadsToIdm = on },
             "idmbar" => s with { IdmMediaBar = on },
             "clearonexit" => s with { ClearHistoryOnExit = on },
+            "clearcookiesonexit" => s with { ClearCookiesOnExit = on },
+            "clearcacheonexit" => s with { ClearCacheOnExit = on },
+            "devtools" => s with { DevToolsEnabled = on },
             "askwhere" => s with { AskWhereToSave = on },
             "serif" => s with { ReaderSerif = on },
             "winlock" => s with { LockOnWindowsLock = on },
@@ -1251,11 +1263,12 @@ public sealed partial class SettingsPage : UserControl
         var history = new CheckBox { Content = "History", IsChecked = true };
         var cookies = new CheckBox { Content = "Cookies and site data (signs you out of most sites)", IsChecked = true };
         var cache = new CheckBox { Content = "Cached images and files", IsChecked = true };
+        var passwords = new CheckBox { Content = "Saved passwords (in BrowsePocket's profile)", IsChecked = false };
         var downloads = new CheckBox { Content = "Downloads list (files stay on your PC)", IsChecked = false };
         var dialog = new ContentDialog
         {
             Title = "Clear browsing data",
-            Content = new StackPanel { Spacing = 8, Width = 400, Children = { range, history, cookies, cache, downloads } },
+            Content = new StackPanel { Spacing = 8, Width = 400, Children = { range, history, cookies, cache, passwords, downloads } },
             PrimaryButtonText = "Clear",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
@@ -1282,6 +1295,7 @@ public sealed partial class SettingsPage : UserControl
         var kinds = (CoreWebView2BrowsingDataKinds)0;
         if (cookies.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.AllSite;
         if (cache.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage;
+        if (passwords.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.PasswordAutosave;
         if (history.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.BrowsingHistory;
         var profile = owner.IsPrivate ? null : Engine.NormalProfile;
         if (kinds != 0 && profile != null)

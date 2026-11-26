@@ -32,7 +32,7 @@ public sealed class BrowserData : IDisposable
     public static readonly IReadOnlySet<string> BackedUpPreferences = new HashSet<string>
     {
         "searchEngineId", "searchSuggestions", "blocking", "block3pCookies", "hideCookieBanners", "httpsOnly", "safeBrowsing", "gpc", "theme",
-        "readerTheme", "readerFontSize", "readerSerif", "win.bookmarksBar", "win.lookalike", "win.accent",
+        "readerTheme", "readerFontSize", "readerSerif", "win.bookmarksBar", "win.lookalike", "win.stripTrackingParams", "win.accent",
         "win.homeButton", "win.homePage", "win.addressBar", "win.themePreset", "win.tintedChrome", "win.privacyDashboard",
     };
 
@@ -250,6 +250,7 @@ public sealed class BrowserData : IDisposable
         ["readerSerif"] = new("boolean", Bool(s.ReaderSerif)),
         ["win.bookmarksBar"] = new("string", s.BookmarksBar),
         ["win.lookalike"] = new("boolean", Bool(s.LookalikeWarnings)),
+        ["win.stripTrackingParams"] = new("boolean", Bool(s.StripTrackingParams)),
         ["win.accent"] = new("string", s.AccentColor),
         ["win.homeButton"] = new("boolean", Bool(s.ShowHomeButton)),
         ["win.homePage"] = new("string", s.HomePage),
@@ -283,6 +284,7 @@ public sealed class BrowserData : IDisposable
             ReaderSerif = B("readerSerif", s.ReaderSerif),
             BookmarksBar = S("win.bookmarksBar", s.BookmarksBar) is var bar && bar is "NEWTAB" or "ALWAYS" or "NEVER" ? bar : s.BookmarksBar,
             LookalikeWarnings = B("win.lookalike", s.LookalikeWarnings),
+            StripTrackingParams = B("win.stripTrackingParams", s.StripTrackingParams),
             AccentColor = BrowsePocket.Ui.Accents.Normalize(S("win.accent", s.AccentColor)),
             ShowHomeButton = B("win.homeButton", s.ShowHomeButton),
             // Only a web address is taken as a home page; anything else keeps the new-tab page.

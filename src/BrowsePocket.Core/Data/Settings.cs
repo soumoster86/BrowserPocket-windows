@@ -59,7 +59,8 @@ public sealed record Settings
 
     /// <summary>
     /// Open the tabs again next time (Windows only). Off by default: closing the last window closes its tabs and the next
-    /// start shows the home page. After a crash or a restart BrowsePocket started itself, tabs come back either way.
+    /// start shows the home page; after a crash or a Windows shutdown BrowsePocket asks whether to restore the tabs.
+    /// After a restart BrowsePocket started itself, they come back either way.
     /// </summary>
     public bool ContinueWhereLeftOff { get; init; }
 
@@ -68,6 +69,9 @@ public sealed record Settings
     /// saver; a discarded tab reloads when you return to it. Off keeps every tab, which may use a lot of memory.
     /// </summary>
     public bool FreeIdleTabMemory { get; init; } = true;
+
+    /// <summary>Origins whose tabs stay active in the background on this PC.</summary>
+    public string[] KeepActiveSites { get; init; } = [];
 
     /// <summary>The first-run welcome screens have been seen (or skipped).</summary>
     public bool IntroSeen { get; init; }
@@ -95,11 +99,15 @@ public sealed record Settings
 
     /// <summary>Warn before opening an address made to look like a well-known site (Windows only).</summary>
     public bool LookalikeWarnings { get; init; } = true;
+    /// <summary>Strip tracking parameters (utm_*, fbclid, gclid…) from web addresses (Windows only).</summary>
+    public bool StripTrackingParams { get; init; } = true;
     public bool Gpc { get; init; } = true;
     /// <summary>Block third-party cookies (FR-15). Same key as Android's block3pCookies.</summary>
     public bool Block3pCookies { get; init; } = true;
     /// <summary>Let WebView2 offer to save passwords (FR-42). Off by default: it is a built-in password store.</summary>
     public bool SavePasswords { get; init; }
+    /// <summary>Allow WebView2 developer tools (F12 and Inspect) in release builds.</summary>
+    public bool DevToolsEnabled { get; init; }
     public string Theme { get; init; } = "SYSTEM";
 
     /// <summary>The accent colour: a preset key, "WINDOWS", or "#RRGGBB" (see <c>Accents</c>).</summary>
@@ -111,6 +119,8 @@ public sealed record Settings
     /// <summary>Ask where to save each download instead of using the Downloads folder.</summary>
     public bool AskWhereToSave { get; init; }
     public bool ClearHistoryOnExit { get; init; }
+    public bool ClearCookiesOnExit { get; init; }
+    public bool ClearCacheOnExit { get; init; }
     public long LastBackup { get; init; }
     /// <summary>When the bookmarks bar shows (W-06): NEWTAB (new-tab page only), ALWAYS or NEVER. Windows only: "win.bookmarksBar" in a backup.</summary>
     public string BookmarksBar { get; init; } = "NEWTAB";
@@ -152,6 +162,24 @@ public sealed class JsonStore<T>(string path) where T : class, new()
 public sealed class Session
 {
     public List<SessionWindow> Windows { get; set; } = [];
+
+    /// <summary>Windows from a run that ended unexpectedly, which the person hasn't yet chosen to restore or not.</summary>
+    public List<SessionWindow> Unanswered { get; set; } = [];
+
+    /// <summary>BrowsePocket is restarting itself, so <see cref="Windows"/> come back without asking.</summary>
+    public bool Resume { get; set; }
+
+    /// <summary>
+    /// What start-up does with the saved session: the windows to open straight away, and those to ask about first.
+    /// A normal close saves no windows unless the person chose to continue where they left off, so windows found
+    /// otherwise were left by a crash or a Windows shutdown.
+    /// </summary>
+    public (List<SessionWindow> Open, List<SessionWindow> Ask) AtStart(bool continueWhereLeftOff)
+    {
+        var saved = Windows.Where(w => w.Tabs.Count > 0).ToList();
+        var unanswered = Unanswered.Where(w => w.Tabs.Count > 0).ToList();
+        return Resume || continueWhereLeftOff ? (saved, unanswered) : ([], [.. unanswered, .. saved]);
+    }
 }
 
 public sealed class SessionWindow
@@ -163,4 +191,4 @@ public sealed class SessionWindow
     public List<BrowsePocket.Browser.TabGroup> Groups { get; set; } = [];
 }
 
-public sealed record SessionTab(string Url, string Title, string? Group = null);
+public sealed record SessionTab(string Url, string Title, string? Group = null, bool Pinned = false);

@@ -15,17 +15,24 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
-        UnhandledException += (_, e) => Engine.Log($"Unhandled: {e.Exception}");
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Engine.Log($"Fatal: {e.ExceptionObject}");
-        TaskScheduler.UnobservedTaskException += (_, e) => Engine.Log($"Unobserved task error: {e.Exception}");
+        UnhandledException += (_, e) => LogException("Unhandled", e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => LogException("Fatal", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => LogException("Unobserved task error", e.Exception);
 #if DEBUG
-        // BP_TRACE=1 logs every exception as it is thrown (type, message, first frames), for finding a crash.
+        // BP_TRACE=1 logs the type, HRESULT and first frames of thrown exceptions.
         if (System.Environment.GetEnvironmentVariable("BP_TRACE") == "1")
         {
             AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
-                Engine.Log($"Thrown {e.Exception.GetType().Name}: {e.Exception.Message.Split('\n')[0]} @ {string.Join(" < ", (e.Exception.StackTrace ?? "").Split('\n').Take(3).Select(l => l.Trim()))}");
+                LogException("Thrown", e.Exception);
         }
 #endif
+    }
+
+    private static void LogException(string context, Exception? error)
+    {
+        // Exception messages from browsing operations can contain URLs or local file names.
+        var frames = (error?.StackTrace ?? "").Split('\n').Take(3).Select(line => line.Trim());
+        Engine.Log($"{context} {error?.GetType().Name} (0x{error?.HResult:X8}) {string.Join(" < ", frames)}");
     }
 
     public static new App? Current => Application.Current as App;
@@ -68,18 +75,55 @@ public partial class App : Application
         var activation = _activation ?? AppInstance.GetCurrent().GetActivatedEventArgs();
         var url = AddressFrom(activation);
         var action = ActionFrom(activation);
-        var session = Engine.Sessions.Load();
-        if (session.Windows.Count == 0)
+        var (open, ask) = Engine.Sessions.Load().AtStart(Engine.Settings.ContinueWhereLeftOff);
+        // Set before the first window opens: it shows the question, and every save from here on keeps these tabs.
+        _unanswered = ask;
+        if (open.Count == 0)
         {
             RunAction(action, OpenWindow(isPrivate: false, url != null ? [url] : []), freshWindow: true);
             return;
         }
         BrowserWindow? last = null;
-        foreach (var saved in session.Windows)
-            last = OpenWindow(isPrivate: false, saved.Tabs.Select(t => t.Url).ToList(), saved.Selected, saved.Tabs.Select(t => t.Title).ToList(),
-                saved.Groups, saved.Tabs.Select(t => t.Group).ToList());
+        foreach (var saved in open) last = OpenSaved(saved);
         if (url != null) last?.OpenTab(url, select: true);
         RunAction(action, last, freshWindow: false);
+    }
+
+    private BrowserWindow OpenSaved(Data.SessionWindow saved) =>
+        OpenWindow(isPrivate: false, saved.Tabs.Select(t => t.Url).ToList(), saved.Selected, saved.Tabs.Select(t => t.Title).ToList(),
+            saved.Groups, saved.Tabs.Select(t => t.Group).ToList(), saved.Tabs.Select(t => t.Pinned).ToList());
+
+    // ---- Tabs left by a crash or a Windows shutdown: ask before reopening them ------------------
+
+    private List<Data.SessionWindow> _unanswered = [];
+
+    /// <summary>The windows waiting for the person to restore them or not; empty when there is nothing to ask.</summary>
+    internal IReadOnlyList<Data.SessionWindow> UnansweredWindows => _unanswered;
+
+    /// <summary>Reopens the waiting windows. The window that asked closes if nothing was done in it.</summary>
+    internal void RestorePreviousTabs(BrowserWindow asking)
+    {
+        if (_unanswered.Count == 0) return;
+        var saved = _unanswered;
+        _unanswered = [];
+        var spare = asking.IsUnused;
+        foreach (var window in saved) OpenSaved(window);
+        RefreshRestoreBars();
+        SaveSessionImmediate();
+        // Closed once the click that got here has finished: it came from a button inside that window.
+        if (spare) _queue?.TryEnqueue(asking.Close);
+    }
+
+    internal void DiscardPreviousTabs()
+    {
+        _unanswered = [];
+        RefreshRestoreBars();
+        SaveSessionImmediate();
+    }
+
+    private void RefreshRestoreBars()
+    {
+        foreach (var window in _windows) window.UpdateRestoreBar();
     }
 
     /// <summary>What a jump-list item asked for: a new tab, window or private window.</summary>
@@ -170,9 +214,9 @@ public partial class App : Application
     }
 
     public BrowserWindow OpenWindow(bool isPrivate, IReadOnlyList<string> urls, int selected = 0, IReadOnlyList<string>? titles = null,
-        IReadOnlyList<BrowsePocket.Browser.TabGroup>? groups = null, IReadOnlyList<string?>? tabGroups = null)
+        IReadOnlyList<BrowsePocket.Browser.TabGroup>? groups = null, IReadOnlyList<string?>? tabGroups = null, IReadOnlyList<bool>? pinned = null)
     {
-        var window = new BrowserWindow(isPrivate, urls, selected, titles, groups, tabGroups);
+        var window = new BrowserWindow(isPrivate, urls, selected, titles, groups, tabGroups, pinned);
         _windows.Add(window);
         window.Activated += (_, e) =>
         {
@@ -185,11 +229,11 @@ public partial class App : Application
             var lastNormal = !window.IsPrivate && !_windows.Any(w => w != window && !w.IsPrivate);
             if (lastNormal)
             {
-                if (Engine.Settings.ContinueWhereLeftOff || _restarting) SaveSession();
+                if (Engine.Settings.ContinueWhereLeftOff || _restarting) SaveSessionImmediate();
                 else ClearSession();
             }
             _windows.Remove(window);
-            if (!lastNormal) SaveSession();
+            if (!lastNormal) SaveSessionImmediate();
             if (_lastActive == window) _lastActive = null;
             if (_windows.Count == 0) OnLastWindowClosed();
         };
@@ -290,22 +334,48 @@ public partial class App : Application
     /// <summary>Runs work on the UI thread from any other thread.</summary>
     public void RunOnUi(Action work) => _queue?.TryEnqueue(() => work());
 
+    private long? _lastBrowserRecovery;
+
+    internal void RecoverBrowserProcess(uint processId)
+    {
+        var now = System.Environment.TickCount64;
+        var reloadVisible = _lastBrowserRecovery is not { } last || now - last >= 10_000;
+        _lastBrowserRecovery = now;
+        var windows = _windows.ToArray();
+        Engine.NormalProfile = null;
+        ExtensionsHost.CloseProfileHolder(processId);
+        foreach (var window in windows) window.ResetAfterBrowserExit(processId);
+        if (reloadVisible)
+        {
+            foreach (var window in windows) _ = window.RestoreVisibleTabsAsync();
+        }
+    }
+
     /// <summary>Restarts BrowsePocket so it runs the engine Windows just updated; open tabs come back as they were.</summary>
     public bool RestartForEngineUpdate() => Restart();
 
     /// <summary>Restarts BrowsePocket with its tabs (a new engine, or a proxy change). False when Windows refused.</summary>
     private bool _restarting;
 
-    /// <summary>Forgets the saved tabs: the next start opens one window on the home page.</summary>
-    private static void ClearSession()
+    /// <summary>
+    /// Forgets the open tabs: the next start opens one window on the home page. A restore question nobody answered is
+    /// kept, so closing the window doesn't lose those tabs (unless history is cleared on exit).
+    /// </summary>
+    private void ClearSession()
     {
-        try
+        _sessionTimer?.Stop();
+        Interlocked.Increment(ref _sessionSeq);
+        if (Engine.Settings.ClearHistoryOnExit) _unanswered = [];
+        lock (SessionWriteLock)
         {
-            Engine.Sessions.Save(new Data.Session());
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Engine.Log($"Session not cleared: {e.Message}");
+            try
+            {
+                Engine.Sessions.Save(new Data.Session { Unanswered = [.. _unanswered] });
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Engine.Log($"Session not cleared: {e.Message}");
+            }
         }
     }
 
@@ -313,30 +383,83 @@ public partial class App : Application
     {
         _restarting = true;
         SaveStats();
-        SaveSession();
+        SaveSessionImmediate();
         var reason = AppInstance.Restart("");
         // Restart only returns when it did not happen.
         Engine.Log($"Restart failed: {reason}");
         _restarting = false;
+        SaveSessionImmediate(); // takes back the "restarting" mark
         return false;
     }
 
     public bool HasOtherPrivateWindow(BrowserWindow except) => _windows.Any(w => w != except && w.IsPrivate);
 
-    /// <summary>Writes the open normal windows and tabs, so a crash or restart loses at most the page in flight.</summary>
+    public bool HasOtherNormalWindow(BrowserWindow except) => _windows.Any(w => w != except && !w.IsPrivate);
+
+    private static readonly Lock SessionWriteLock = new();
+    private static long _sessionSeq;
+    private DispatcherQueueTimer? _sessionTimer;
+
+    /// <summary>Schedules a debounced session save so rapid tab/navigation updates don't thrash the UI thread or disk.</summary>
     public void SaveSession()
+    {
+        if (_queue == null)
+        {
+            SaveSessionImmediate();
+            return;
+        }
+        if (_sessionTimer == null)
+        {
+            _sessionTimer = _queue.CreateTimer();
+            _sessionTimer.Interval = TimeSpan.FromMilliseconds(500);
+            _sessionTimer.IsRepeating = false;
+            _sessionTimer.Tick += (_, _) =>
+            {
+                if (BuildSessionSnapshot() is { } session)
+                {
+                    var seq = Interlocked.Increment(ref _sessionSeq);
+                    _ = Task.Run(() => WriteSession(session, seq));
+                }
+            };
+        }
+        _sessionTimer.Stop();
+        _sessionTimer.Start();
+    }
+
+    /// <summary>Writes the open normal windows and tabs immediately (for window close and app restart).</summary>
+    public void SaveSessionImmediate()
+    {
+        _sessionTimer?.Stop();
+        var seq = Interlocked.Increment(ref _sessionSeq);
+        if (BuildSessionSnapshot() is { } session) WriteSession(session, seq);
+    }
+
+    private Data.Session? BuildSessionSnapshot()
     {
         var normal = _windows.Where(w => !w.IsPrivate).ToList();
         // Closing the last window keeps its tabs for next time, as browsers do.
-        if (normal.Count == 0) return;
-        var session = new Data.Session { Windows = normal.Select(w => w.Snapshot()).Where(w => w.Tabs.Count > 0).ToList() };
-        try
+        if (normal.Count == 0) return null;
+        return new Data.Session
         {
-            Engine.Sessions.Save(session);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            Windows = normal.Select(w => w.Snapshot()).Where(w => w.Tabs.Count > 0).ToList(),
+            Unanswered = [.. _unanswered],
+            Resume = _restarting,
+        };
+    }
+
+    private static void WriteSession(Data.Session session, long seq)
+    {
+        lock (SessionWriteLock)
         {
-            Engine.Log($"Session not saved: {e.Message}");
+            if (seq != Interlocked.Read(ref _sessionSeq)) return;
+            try
+            {
+                Engine.Sessions.Save(session);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Engine.Log($"Session not saved: {e.Message}");
+            }
         }
     }
 }

@@ -21,13 +21,54 @@ public sealed partial class BrowserWindow
 
     private List<string?> GroupIdsInStripOrder() => _tabs.Select(t => GroupOf(t)?.Id).ToList();
 
-    /// <summary>Paints every tab for its group (or none), and says which tab shows each group's name.</summary>
+    /// <summary>Paints every tab for its group (or none), shows collapsed counts, and hides non-first tabs of collapsed groups.</summary>
     private void RefreshGroupLook()
     {
-        var first = TabGroupLayout.FirstOfGroup(GroupIdsInStripOrder());
-        for (var i = 0; i < _tabs.Count; i++) _tabs[i].ApplyGroupLook(GroupOf(_tabs[i]), first[i]);
         // A group with no tabs left is gone.
         foreach (var id in _groups.Keys.Where(id => _tabs.All(t => t.GroupId != id)).ToList()) _groups.Remove(id);
+        var groupIds = GroupIdsInStripOrder();
+        var first = TabGroupLayout.FirstOfGroup(groupIds);
+        var counts = new Dictionary<string, int>();
+        foreach (var id in groupIds)
+        {
+            if (id != null) counts[id] = counts.GetValueOrDefault(id) + 1;
+        }
+        for (var i = 0; i < _tabs.Count; i++)
+        {
+            var tab = _tabs[i];
+            var group = GroupOf(tab);
+            var count = group != null ? counts.GetValueOrDefault(group.Id) : 0;
+            tab.ApplyGroupLook(group, first[i], count);
+            var hide = group is { Collapsed: true } && !first[i] && tab != _current;
+            tab.Item.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private void OnGroupChipTapped(string groupId) => ToggleGroupCollapsed(groupId);
+
+    private void ToggleGroupCollapsed(string groupId)
+    {
+        if (!_groups.TryGetValue(groupId, out var group)) return;
+        var collapsing = !group.Collapsed;
+        _groups[groupId] = group with { Collapsed = collapsing };
+        // If the active tab is inside the group being collapsed, move focus to its first tab so all others tuck cleanly away.
+        if (collapsing && _current?.GroupId == groupId)
+        {
+            var firstTab = _tabs.FirstOrDefault(t => t.GroupId == groupId);
+            if (firstTab != null && firstTab != _current) Tabs.SelectedItem = firstTab.Item;
+        }
+        RefreshGroupLook();
+        SaveSession();
+    }
+
+    private void EnsureGroupExpanded(BrowserTab tab)
+    {
+        if (GroupOf(tab) is { Collapsed: true } group)
+        {
+            _groups[group.Id] = group with { Collapsed = false };
+            RefreshGroupLook();
+            SaveSession();
+        }
     }
 
     /// <summary>Puts a tab at <paramref name="newIndex"/> in the strip (counted with the tab taken out), keeping it selected if it was.</summary>
@@ -149,6 +190,8 @@ public sealed partial class BrowserWindow
         remove.Click += (_, _) => RemoveFromGroup(tab);
         var edit = new MenuFlyoutItem { Text = "Rename or recolour group…" };
         edit.Click += async (_, _) => { if (GroupOf(tab) is { } g) await EditGroupAsync(g); };
+        var collapse = new MenuFlyoutItem { Text = "Collapse group" };
+        collapse.Click += (_, _) => { if (GroupOf(tab) is { } g) ToggleGroupCollapsed(g.Id); };
         var ungroup = new MenuFlyoutItem { Text = "Ungroup these tabs" };
         ungroup.Click += (_, _) => { if (GroupOf(tab) is { } g) UngroupAll(g); };
         var closeGroup = new MenuFlyoutItem { Text = "Close this group" };
@@ -158,6 +201,7 @@ public sealed partial class BrowserWindow
         menu.Items.Add(addTo);
         menu.Items.Add(remove);
         menu.Items.Add(edit);
+        menu.Items.Add(collapse);
         menu.Items.Add(ungroup);
         menu.Items.Add(closeGroup);
         menu.Opening += (_, _) =>
@@ -178,7 +222,8 @@ public sealed partial class BrowserWindow
             }
             addTo.Visibility = addTo.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             var inGroup = current != null;
-            remove.Visibility = edit.Visibility = ungroup.Visibility = closeGroup.Visibility = inGroup ? Visibility.Visible : Visibility.Collapsed;
+            if (current != null) collapse.Text = current.Collapsed ? "Expand group" : "Collapse group";
+            remove.Visibility = edit.Visibility = collapse.Visibility = ungroup.Visibility = closeGroup.Visibility = inGroup ? Visibility.Visible : Visibility.Collapsed;
         };
     }
 

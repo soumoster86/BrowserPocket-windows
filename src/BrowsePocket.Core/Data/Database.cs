@@ -10,7 +10,7 @@ namespace BrowsePocket.Data;
 /// </summary>
 public sealed class Database : IDisposable
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     private readonly SqliteConnection _connection;
     private readonly Lock _lock = new();
@@ -57,7 +57,7 @@ public sealed class Database : IDisposable
 
                     CREATE TABLE site_settings (origin TEXT PRIMARY KEY, javascript INTEGER, cookies3p INTEGER, blocking INTEGER,
                         desktopMode INTEGER, textZoom INTEGER, darkening INTEGER, camera INTEGER, microphone INTEGER, location INTEGER,
-                        protectedMedia INTEGER, popups INTEGER, autoplay INTEGER, notifications INTEGER, updatedAt INTEGER NOT NULL);
+                        protectedMedia INTEGER, popups INTEGER, autoplay INTEGER, notifications INTEGER, clipboard INTEGER, updatedAt INTEGER NOT NULL);
 
                     CREATE TABLE search_engines (id INTEGER PRIMARY KEY, name TEXT NOT NULL, searchUrl TEXT NOT NULL,
                         suggestUrl TEXT NULL, position INTEGER NOT NULL);
@@ -68,6 +68,14 @@ public sealed class Database : IDisposable
                         mimeType TEXT NOT NULL, totalBytes INTEGER NOT NULL, receivedBytes INTEGER NOT NULL, status TEXT NOT NULL,
                         createdAt INTEGER NOT NULL);
                     """);
+                Execute($"PRAGMA user_version = {SchemaVersion}");
+            });
+        }
+        else if (version == 1)
+        {
+            InTransaction(() =>
+            {
+                Execute("ALTER TABLE site_settings ADD COLUMN clipboard INTEGER;");
                 Execute($"PRAGMA user_version = {SchemaVersion}");
             });
         }

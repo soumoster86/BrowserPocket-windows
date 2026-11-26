@@ -134,7 +134,7 @@
                     <x:String>Open the home page</x:String>
                     <x:String>Continue where I left off</x:String>
                 </RadioButtons>
-                <TextBlock Text="Closing a window closes its tabs. With “Continue where I left off”, the last window's tabs open again next time. After a crash, or when BrowsePocket restarts itself, they come back either way." Style="{StaticResource Hint}" />
+                <TextBlock Text="Closing a window closes its tabs. With “Continue where I left off”, the last window's tabs open again next time. Otherwise, after a crash or a Windows shutdown, BrowsePocket asks whether to restore them. When it restarts itself, they come back either way." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="HomeButtonToggle" Header="Show the Home button" Toggled="OnToggle" Tag="homebutton" />
                 <RadioButtons x:Name="HomeChoice" Header="Home opens" SelectionChanged="OnHomeChoiceChanged" MaxColumns="2">
                     <x:String>The new-tab page</x:String>
@@ -194,6 +194,7 @@
                 <TextBlock Text="Privacy and security" Style="{StaticResource CardTitle}" />
                 <ToggleSwitch x:Name="BlockingToggle" Header="Block ads and trackers (EasyList and EasyPrivacy)" Toggled="OnToggle" Tag="blocking" />
                 <ToggleSwitch x:Name="BannersToggle" Header="Hide cookie-consent banners" Toggled="OnToggle" Tag="banners" />
+                <ToggleSwitch x:Name="StripParamsToggle" Header="Strip tracking parameters from web addresses (utm_*, fbclid, gclid…)" Toggled="OnToggle" Tag="stripparams" />
                 <ToggleSwitch x:Name="HttpsToggle" Header="HTTPS-only mode" Toggled="OnToggle" Tag="https" />
                 <ToggleSwitch x:Name="Cookies3pToggle" Header="Block third-party cookies" Toggled="OnToggle" Tag="cookies3p" />
                 <TextBlock Text="Stops a site from reading cookies that other sites set while you browse it. Some sign-in pages and embedded videos need them: lift it for one site from its shield panel." Style="{StaticResource Hint}" />
@@ -210,6 +211,9 @@
                 <Button Content="Reset the counts" Click="OnResetStats" />
                 <TextBlock Text="The lists of sites and trackers name the sites you were on, like history, so clearing history removes those names. How many were blocked each day stays, and the Reset the counts button removes that too. Private windows are never counted." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="ClearOnExitToggle" Header="Clear history when the last window closes" Toggled="OnToggle" Tag="clearonexit" />
+                <ToggleSwitch x:Name="ClearCookiesOnExitToggle" Header="Clear cookies and site data when the last window closes" Toggled="OnToggle" Tag="clearcookiesonexit" />
+                <ToggleSwitch x:Name="ClearCacheOnExitToggle" Header="Clear cached images and files when the last window closes" Toggled="OnToggle" Tag="clearcacheonexit" />
+                <ToggleSwitch x:Name="DevToolsToggle" Header="Allow developer tools (F12 and Inspect)" Toggled="OnToggle" Tag="devtools" />
                 <Button Content="Clear browsing data…" Click="OnClearData" />
                 <TextBlock x:Name="BlockerStatus" Style="{StaticResource Hint}" />
                 <TextBlock Style="{StaticResource Hint}"

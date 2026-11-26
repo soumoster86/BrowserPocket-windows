@@ -37,6 +37,8 @@ public sealed class BrowserTab
     private Task? _ready;
     private string? _pendingNavigation;
     private string _pageHost = "";
+    private string _pageRegistrable = "";
+    private long _lastBlockedNotify = long.MinValue / 2;
     private SiteSettings _site = new("");
     private string? _cosmeticScriptId;
     private string? _zoomScriptId;
@@ -111,6 +113,11 @@ public sealed class BrowserTab
     public bool CanGoForward => Page == InternalPage.None && (_view?.CoreWebView2?.CanGoForward ?? false);
     public int Blocked { get; private set; }
     public bool Crashed { get; private set; }
+    public bool Unresponsive { get; private set; }
+    private bool _waitingForRenderer;
+    private bool _editedDocument;
+    private bool _captureRequested;
+    private uint _browserProcessId;
     public string? Error { get; private set; }
     public bool Readerable { get; private set; }
     public bool ReaderOpen { get; set; }
@@ -139,6 +146,14 @@ public sealed class BrowserTab
     /// <summary>Raised on the UI thread whenever anything the toolbar shows has changed.</summary>
     public event Action<BrowserTab>? Changed;
 
+    /// <summary>Raised on the UI thread when the blocked-request counter increments, without triggering a full toolbar/session refresh.</summary>
+    public event Action<BrowserTab>? BlockedChanged;
+
+    internal void Log(string message)
+    {
+        if (!IsPrivate) Engine.Log(message);
+    }
+
     private void Notify() => Changed?.Invoke(this);
 
     public static InternalPage PageFor(string url) => url.ToLowerInvariant() switch
@@ -158,6 +173,7 @@ public sealed class BrowserTab
         Loading = false;
         Error = null;
         Crashed = false;
+        Unresponsive = false;
         Readerable = false;
         _view?.CoreWebView2?.Stop();
         SetHeader(Title);
@@ -176,6 +192,7 @@ public sealed class BrowserTab
         Grid.SetColumn(view, PaneColumn);
         _view = view;
         var environment = await Engine.Environment;
+        if (_view != view) return;
         var options = environment.CreateCoreWebView2ControllerOptions();
         // Private tabs run InPrivate: nothing they store reaches the normal profile, and WebView2
         // discards it once the last InPrivate view closes (design doc 7.2).
@@ -194,28 +211,25 @@ public sealed class BrowserTab
         }
         view.CoreWebView2Initialized += (_, args) =>
         {
-            if (args.Exception != null) Engine.Log($"WebView2 initialisation error: 0x{args.Exception.HResult:X8} {args.Exception.Message}");
+            if (args.Exception != null) Log($"WebView2 initialisation error: 0x{args.Exception.HResult:X8} {args.Exception.Message}");
         };
         try
         {
             await view.EnsureCoreWebView2Async(environment, options);
+            if (_view != view || view.CoreWebView2 is not { } core) return;
+            await ConfigureAsync(core, environment);
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
         {
+            if (_view != view) return;
             // The engine could not start (its data folder is locked, the runtime is damaged…): the tab says so.
-            Engine.Log($"WebView2 failed to start: {e.GetType().Name}: {e.Message}");
+            Log($"WebView2 failed to start: {e.GetType().Name}: {e.Message}");
             Error = "BrowsePocket couldn't start its web engine for this tab. Close the tab and try again, or restart the app.";
             Loading = false;
             Notify();
             return;
         }
-        // The tab may have been closed or discarded while the engine was starting.
-        if (view.CoreWebView2 == null || _view != view)
-        {
-            Engine.Log($"WebView2 core missing after start (view closed: {_view != view})");
-            return;
-        }
-        Configure(view.CoreWebView2, environment);
+        if (_view != view) return;
         if (_initialUrl != null)
         {
             var url = _initialUrl;
@@ -224,7 +238,7 @@ public sealed class BrowserTab
         }
     }
 
-    /// <summary>Settings that can change while tabs are open: SmartScreen, password saving, autofill.</summary>
+    /// <summary>Settings that can change while tabs are open: SmartScreen, password saving, autofill, DevTools.</summary>
     public void ApplyPrivacySettings(CoreWebView2 core)
     {
         var s = Engine.Settings;
@@ -232,6 +246,11 @@ public sealed class BrowserTab
         // WebView2 keeps saved passwords in its own store: off unless the user asks, and never in private windows.
         core.Settings.IsPasswordAutosaveEnabled = s.SavePasswords && !IsPrivate;
         core.Settings.IsGeneralAutofillEnabled = !IsPrivate;
+#if DEBUG
+        core.Settings.AreDevToolsEnabled = true;
+#else
+        core.Settings.AreDevToolsEnabled = s.DevToolsEnabled;
+#endif
     }
 
     private bool _cookieControlsOn;
@@ -256,8 +275,9 @@ public sealed class BrowserTab
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
+            if (Core != core) return;
             _appliedDark = !want;
-            Engine.Log($"Dark mode for a site failed: {e.Message}");
+            Log($"Dark mode for a site failed: {e.Message}");
         }
     }
 
@@ -293,26 +313,30 @@ public sealed class BrowserTab
     private async Task ApplyCookiePolicyCoreAsync(CoreWebView2 core, bool restrict, Task previous)
     {
         await previous;
+        if (Core != core) return;
         try
         {
             if (!_cookieControlsOn)
             {
                 await core.CallDevToolsProtocolMethodAsync("Network.enable", "{}");
+                if (Core != core) return;
                 _cookieControlsOn = true;
             }
             var answer = await core.CallDevToolsProtocolMethodAsync("Network.setCookieControls",
                 $"{{\"enableThirdPartyCookieRestriction\":{(restrict ? "true" : "false")},\"disableThirdPartyCookieMetadata\":false,\"disableThirdPartyCookieHeuristics\":false}}");
-            Engine.Log($"Cookie restriction {(restrict ? "on" : "off")} for {Urls.DisplayHost(Url)} -> {answer}");
+            Log($"Cookie restriction {(restrict ? "on" : "off")} for {Urls.DisplayHost(Url)} -> {answer}");
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
+            if (Core != core) return;
             _appliedCookieRestriction = null;
-            Engine.Log($"Cookie policy failed: {e.Message}");
+            Log($"Cookie policy failed: {e.Message}");
         }
     }
 
-    private void Configure(CoreWebView2 core, CoreWebView2Environment environment)
+    private async Task ConfigureAsync(CoreWebView2 core, CoreWebView2Environment environment)
     {
+        _browserProcessId = core.BrowserProcessId;
         var settings = Engine.Settings;
         if (!IsPrivate && Engine.NormalProfile == null)
         {
@@ -329,9 +353,6 @@ public sealed class BrowserTab
         core.Settings.IsZoomControlEnabled = false;
         // A touchpad pinch arrives as Ctrl+wheel; BrowsePocket's own zoom handles it, not the engine's.
         core.Settings.IsPinchZoomEnabled = false;
-#if !DEBUG
-        core.Settings.AreDevToolsEnabled = false;
-#endif
         core.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.None;
         core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Auto;
 
@@ -346,12 +367,14 @@ public sealed class BrowserTab
 
         // Browser shortcuts while the page has focus (see BrowserWindow.RunPageShortcut), and
         // real clicks and key presses, which decide whether a pop-up may open.
-        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(InputScript);
+        var inputScript = core.AddScriptToExecuteOnDocumentCreatedAsync(InputScript);
         core.WebMessageReceived += (_, e) => OnInputMessage(Message(e), topLevel: true);
         // Frames report clicks too (a share button in an embed), but never shortcuts.
         core.FrameCreated += (_, f) => f.Frame.WebMessageReceived += (_, e) => OnInputMessage(Message(e), topLevel: false);
 
         core.NavigationStarting += OnNavigationStarting;
+        core.ContentLoading += (_, _) =>
+            _editedDocument = _captureRequested = _waitingForRenderer = Unresponsive = false;
         core.SourceChanged += (_, _) =>
         {
             if (Page != InternalPage.None || _atHome) return;
@@ -359,6 +382,8 @@ public sealed class BrowserTab
             Notify();
         };
         core.DocumentTitleChanged += (_, _) => SetTitle(core.DocumentTitle);
+        core.IsDocumentPlayingAudioChanged += (_, _) => RefreshHeader();
+        core.IsMutedChanged += (_, _) => RefreshHeader();
         core.HistoryChanged += (_, _) => Notify();
         core.ContentLoading += (_, _) =>
         {
@@ -400,11 +425,12 @@ public sealed class BrowserTab
         // A page closing itself with window.close(): a sign-in pop-up does this when it has finished.
         core.WindowCloseRequested += (_, _) => _owner.CloseFromPage(this);
         core.PermissionRequested += OnPermissionRequested;
+        core.ScreenCaptureStarting += (_, _) => _captureRequested = true;
         core.NotificationReceived += OnNotificationReceived;
         core.ContextMenuRequested += OnContextMenuRequested;
         core.WebResourceResponseReceived += OnResponseReceived;
 #if DEBUG
-        CookieDiagnostics.Attach(core);
+        if (!IsPrivate) CookieDiagnostics.Attach(core);
 #endif
         core.DownloadStarting += async (_, e) =>
         {
@@ -422,7 +448,7 @@ public sealed class BrowserTab
                 var deferral = e.GetDeferral();
                 try
                 {
-                    if (await IdmService.SendAsync(core, e.DownloadOperation.Uri, core.Source))
+                    if (await IdmService.SendAsync(core, e.DownloadOperation.Uri, core.Source, IsPrivate))
                     {
                         e.Cancel = true;
                         _owner.ShowNote("Sent to Internet Download Manager" + PrivateNote);
@@ -452,7 +478,7 @@ public sealed class BrowserTab
             // partner endpoint) just fails, as in other browsers; showing an error for it replaced the whole page.
             if (!CertificatePolicy.IsThePageItself(e.RequestUri, _pendingNavigation, core.Source))
             {
-                Engine.Log($"Certificate refused for a background request to {Urls.DisplayHost(e.RequestUri)} ({e.ErrorStatus})");
+                Log($"Certificate refused for a background request to {Urls.DisplayHost(e.RequestUri)} ({e.ErrorStatus})");
                 return;
             }
             // Remembered, because refusing the request also fails the navigation, whose generic "offline" text must not replace this.
@@ -462,15 +488,24 @@ public sealed class BrowserTab
         };
         core.ProcessFailed += (_, e) =>
         {
-            if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
-                or CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            if (Core != core) return;
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
+            {
+                if (_waitingForRenderer || Unresponsive) return;
+                Unresponsive = true;
+                Notify();
+            }
+            else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
             {
                 Crashed = true;
+                Unresponsive = false;
+                _waitingForRenderer = false;
                 Loading = false;
                 Notify();
             }
         };
         core.ContainsFullScreenElementChanged += (_, _) => _owner.SetFullScreen(core.ContainsFullScreenElement);
+        await inputScript;
     }
 
     /// <summary>
@@ -482,7 +517,7 @@ public sealed class BrowserTab
     {
         var target = e.ContextMenuTarget;
         var items = e.MenuItems;
-        Engine.Log("Context menu: " + string.Join(", ", items.Select(i => i.Name)));
+        Log("Context menu: " + string.Join(", ", items.Select(i => i.Name)));
         var environment = core.Environment;
         var custom = new List<CoreWebView2ContextMenuItem>();
 
@@ -565,7 +600,7 @@ public sealed class BrowserTab
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or JsonException or ArgumentException)
         {
-            Engine.Log($"Page text not read: {e.Message}");
+            Log($"Page text not read: {e.Message}");
             throw new BrowsePocket.Ai.AiException("BrowsePocket couldn't read this page. Reload it and try again.");
         }
     }
@@ -610,7 +645,7 @@ public sealed class BrowserTab
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException or UnauthorizedAccessException or IOException or OutOfMemoryException)
         {
-            Engine.Log($"Files not offered to the page: {e.GetType().Name}: {e.Message}");
+            Log($"Files not offered to the page: {e.GetType().Name}: {e.Message}");
             return false;
         }
         finally
@@ -636,7 +671,7 @@ public sealed class BrowserTab
     public async Task SendToIdmAsync(string url)
     {
         if (Core is not { } core) return;
-        var sent = await IdmService.SendAsync(core, url, core.Source);
+        var sent = await IdmService.SendAsync(core, url, core.Source, IsPrivate);
         _owner.ShowNote(sent ? "Sent to Internet Download Manager" + PrivateNote : "Internet Download Manager couldn't take that. Is it installed and allowed to run?");
     }
 
@@ -661,7 +696,7 @@ public sealed class BrowserTab
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
         {
-            Engine.Log($"Media check failed: {ex.Message}");
+            Log($"Media check failed: {ex.Message}");
         }
     }
 
@@ -682,7 +717,9 @@ public sealed class BrowserTab
             lock (BrowserWindow.PageShortcutKeys) keys = [.. BrowserWindow.PageShortcutKeys];
             return "(()=>{if(!window.chrome||!chrome.webview)return;" +
                    $"const post=chrome.webview.postMessage.bind(chrome.webview),n={JsonSerializer.Serialize(KeyNonce)},k=new Set({JsonSerializer.Serialize(keys)}),top=window===window.top;" +
-                   "let last=0;const act=()=>{const t=Date.now();if(t-last>500){last=t;post(n+':act');}};" +
+                   "let last=0,edited=false;const act=()=>{const t=Date.now();if(t-last>500){last=t;post(n+':act');}};" +
+                   "for(const type of ['input','change'])window.addEventListener(type,e=>{" +
+                   "if(e.isTrusted&&!edited){edited=true;post(n+':edited');}},true);" +
                    "window.addEventListener('wheel',e=>{if(!top||!e.isTrusted||!e.ctrlKey)return;post(n+':zoom:'+(e.deltaY<0?'in':'out'));},{passive:true,capture:true});" +
                    "window.addEventListener('pointerdown',e=>{if(e.isTrusted)act();},true);" +
                    // Files dropped on the window arrive in shared-memory buffers, one per file: give them to a file input under the
@@ -730,6 +767,8 @@ public sealed class BrowserTab
     {
         if (text == null || !text.StartsWith(KeyNonce + ":", StringComparison.Ordinal)) return;
         var body = text[(KeyNonce.Length + 1)..];
+        if (body == "edited" || (topLevel && body == "drop:yes")) _editedDocument = true;
+        if (_waitingForRenderer && body is "act" or "edited") _waitingForRenderer = false;
         if (body == "act")
         {
             _lastInput = System.Environment.TickCount64;
@@ -787,6 +826,16 @@ public sealed class BrowserTab
             Notify();
             return;
         }
+        if (Engine.Settings.StripTrackingParams && OfflineOf == null && !e.IsRedirected && Urls.IsWeb(uri))
+        {
+            var cleaned = TrackingParams.Strip(uri);
+            if (cleaned != uri)
+            {
+                e.Cancel = true;
+                core.Navigate(cleaned);
+                return;
+            }
+        }
         if (Engine.Settings.HttpsOnly && uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !Domains.IsLocal(Urls.Host(uri))
             && !AllowedInsecureHosts.Contains(Urls.Host(uri)))
         {
@@ -799,6 +848,7 @@ public sealed class BrowserTab
         }
         _site = Urls.IsWeb(uri) ? Engine.Data.Sites.For(uri) : new SiteSettings("");
         _ = ApplyCookiePolicyAsync(core);
+        _ = ApplyDarkModeAsync(core);
         _ = UpdateZoomScriptAsync(core, _owner.ZoomFor(uri));
         // JavaScript per site (FR-19). The setting applies from the next navigation, so a change
         // restarts this one with the right value.
@@ -826,6 +876,7 @@ public sealed class BrowserTab
         if (Page != InternalPage.None) Page = InternalPage.None;
         _pendingNavigation = uri;
         _pageHost = Urls.Host(uri);
+        _pageRegistrable = _pageHost.Length > 0 ? Domains.Registrable(_pageHost) : "";
         Crashed = false;
         Error = null;
         _certificateError = null;
@@ -865,7 +916,7 @@ public sealed class BrowserTab
     private void LogLoadStats(bool success, CoreWebView2WebErrorStatus status = CoreWebView2WebErrorStatus.Unknown)
     {
         var ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        Engine.Log($"Load {(success ? "ok" : $"failed ({status})")} {Urls.DisplayHost(Url)}: {(System.Diagnostics.Stopwatch.GetTimestamp() - _navigationStart) * ms:N0} ms, " +
+        Log($"Load {(success ? "ok" : $"failed ({status})")} {Urls.DisplayHost(Url)}: {(System.Diagnostics.Stopwatch.GetTimestamp() - _navigationStart) * ms:N0} ms, " +
             $"{_requests} requests, {Blocked} blocked, handler total {_handlerTicks * ms:N1} ms, max {_maxHandlerTicks * ms:N2} ms, blocking {(BlockingOnHere ? "on" : "off")}");
     }
 
@@ -884,20 +935,47 @@ public sealed class BrowserTab
             request.Headers.SetHeader("Sec-GPC", "1");
             request.Headers.SetHeader("DNT", "1");
         }
-        if (!BlockingOnHere || _pageHost.Length == 0) return;
+        if (TryBlockRequest(environment, e, request, uri)) return;
+        if (!_cookieTask.IsCompleted) DeferUntilCookiePolicy(e.GetDeferral(), _cookieTask);
+    }
+
+    private bool TryBlockRequest(CoreWebView2Environment environment, CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2WebResourceRequest request, string uri)
+    {
+        if (!BlockingOnHere || _pageHost.Length == 0) return false;
         // Main-frame navigations are never blocked, so a user can always reach a site they typed.
-        if (e.ResourceContext == CoreWebView2WebResourceContext.Document && uri == _pendingNavigation) return;
+        if (e.ResourceContext == CoreWebView2WebResourceContext.Document && uri == _pendingNavigation) return false;
         // A CORS preflight is judged as the XHR it belongs to (see BlockPolicy.EffectiveType).
         var type = BlockPolicy.EffectiveType(request.Method, TypeOf(e.ResourceContext, uri));
-        if (!Engine.Blocker.ShouldBlock(uri, _pageHost, type)) return;
-        // A site's own data calls (Netflix's player log) aren't answered with a fake empty reply: its code would break on it.
-        if (!BlockPolicy.ShouldAnswerWithEmptyReply(type, Urls.Host(uri), _pageHost)) return;
+        if (!Engine.Blocker.ShouldBlock(uri, _pageHost, type)) return false;
+        if (!BlockPolicy.ShouldAnswerWithEmptyReply(type, uri, _pageHost)) return false;
         e.Response = environment.CreateWebResourceResponse(null, 204, "No Content", "");
         Blocked++;
         // The dashboard's counts (Settings › Privacy): sites only, never full addresses, and never from a private window.
         if (!IsPrivate && Engine.Settings.KeepPrivacyStats)
-            Engine.Stats.Record(DateOnly.FromDateTime(DateTime.Now), Domains.Registrable(_pageHost), Domains.Registrable(Urls.Host(uri)));
-        Notify();
+            Engine.Stats.Record(DateOnly.FromDateTime(DateTime.Now), _pageRegistrable, Domains.Registrable(Urls.Host(uri)));
+        var now = System.Environment.TickCount64;
+        if (now - _lastBlockedNotify >= 150)
+        {
+            _lastBlockedNotify = now;
+            BlockedChanged?.Invoke(this);
+        }
+        return true;
+    }
+
+    private async void DeferUntilCookiePolicy(Windows.Foundation.Deferral deferral, Task policyTask)
+    {
+        try
+        {
+            await policyTask;
+        }
+        catch (Exception e)
+        {
+            Log($"Cookie policy wait failed: {e.Message}");
+        }
+        finally
+        {
+            deferral.Complete();
+        }
     }
 
     private static ResourceType? TypeOf(CoreWebView2WebResourceContext context, string uri) => context switch
@@ -1077,6 +1155,7 @@ public sealed class BrowserTab
     private async void OnPermissionRequested(CoreWebView2 core, CoreWebView2PermissionRequestedEventArgs e)
     {
         var kind = e.PermissionKind;
+        var capture = kind is CoreWebView2PermissionKind.Camera or CoreWebView2PermissionKind.Microphone;
         var origin = Urls.Origin(e.Uri);
         if (kind == CoreWebView2PermissionKind.Notifications && (IsPrivate || !WebToasts.Available || !Engine.Settings.WebNotifications))
         {
@@ -1087,6 +1166,8 @@ public sealed class BrowserTab
         var saved = SitePermissions.Get(Engine.Data.Sites.For(e.Uri), kind);
         if (saved != null)
         {
+            if (saved.Value && capture) _captureRequested = true;
+            e.SavesInProfile = false;
             e.State = saved.Value ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
             return;
         }
@@ -1096,6 +1177,7 @@ public sealed class BrowserTab
         try
         {
             var (allow, remember) = await _owner.AskPermissionAsync(Urls.DisplayHost(e.Uri), label, canRemember: !IsPrivate);
+            if (allow && capture && Core == core) _captureRequested = true;
             e.State = allow ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
             e.SavesInProfile = false;
             if (remember && origin.Length > 0)
@@ -1205,48 +1287,119 @@ public sealed class BrowserTab
     /// <summary>The tab's group id in its window (null for none); BrowserWindow owns the groups themselves.</summary>
     public string? GroupId { get; set; }
 
+    /// <summary>Pinned tabs stay on the left, cannot be accidentally closed with Ctrl+W, and persist in the session.</summary>
+    public bool Pinned { get; private set; }
+
+    public bool PlayingAudio => Core?.IsDocumentPlayingAudio ?? false;
+    public bool Muted => Core?.IsMuted ?? false;
+
+    public void SetPinned(bool pinned)
+    {
+        if (Pinned == pinned) return;
+        Pinned = pinned;
+        Item.IsClosable = !pinned;
+        RefreshHeader();
+    }
+
+    public void ToggleMute()
+    {
+        if (Core is not { } core) return;
+        core.IsMuted = !core.IsMuted;
+        RefreshHeader();
+    }
+
+    /// <summary>Raised when the person taps a group's chip to collapse or expand it.</summary>
+    public event Action<string>? GroupChipTapped;
+
     private TabGroup? _group;
     private bool _showsGroupName;
+    private int _groupTabCount;
     private string _headerTitle = "";
 
     /// <summary>Tints the tab with its group's colour and, on the group's first tab, shows the group's name; null clears both.</summary>
-    public void ApplyGroupLook(TabGroup? group, bool showName)
+    public void ApplyGroupLook(TabGroup? group, bool showName, int groupCount = 0)
     {
         _group = group;
         _showsGroupName = showName;
-        SetHeader(_headerTitle.Length > 0 ? _headerTitle : Title);
+        _groupTabCount = groupCount;
+        RefreshHeader();
     }
+
+    private void RefreshHeader() => SetHeader(_headerTitle.Length > 0 ? _headerTitle : Title);
 
     private object HeaderContent(string title)
     {
-        if (_group == null) return title;
-        var rgb = BrowsePocket.Browser.TabGroupColours.Colour(_group.Colour);
-        var colour = Windows.UI.Color.FromArgb(255, rgb.R, rgb.G, rgb.B);
+        var playing = PlayingAudio;
+        var muted = Muted;
+        if (_group == null && !Pinned && !playing && !muted) return title;
+
         var grid = new Grid { ColumnSpacing = 6 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        FrameworkElement mark;
-        if (_showsGroupName)
+        var col = 0;
+
+        if (_group != null)
         {
-            mark = new Border
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var rgb = BrowsePocket.Browser.TabGroupColours.Colour(_group.Colour);
+            var colour = Windows.UI.Color.FromArgb(255, rgb.R, rgb.G, rgb.B);
+            FrameworkElement mark;
+            if (_showsGroupName)
             {
-                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(colour), CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 1, 7, 2),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock
+                var label = _group.Collapsed && _groupTabCount > 1 ? $"{_group.Name} ({_groupTabCount})" : _group.Name;
+                var chip = new Border
                 {
-                    Text = _group.Name, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, MaxWidth = 84, TextTrimming = TextTrimming.CharacterEllipsis,
-                    Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White),
-                },
-            };
+                    Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(colour), CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 1, 7, 2),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = label, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, MaxWidth = 96, TextTrimming = TextTrimming.CharacterEllipsis,
+                        Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White),
+                    },
+                };
+                var groupId = _group.Id;
+                chip.Tapped += (_, e) =>
+                {
+                    e.Handled = true;
+                    GroupChipTapped?.Invoke(groupId);
+                };
+                ToolTipService.SetToolTip(chip, _group.Collapsed ? "Click to expand group" : "Click to collapse group");
+                mark = chip;
+            }
+            else
+            {
+                mark = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center, Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(colour) };
+            }
+            Grid.SetColumn(mark, col++);
+            grid.Children.Add(mark);
         }
-        else
+
+        if (Pinned)
         {
-            mark = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center, Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(colour) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var pin = new FontIcon { Glyph = "\uE718", FontSize = 11, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(pin, col++);
+            grid.Children.Add(pin);
         }
-        grid.Children.Add(mark);
+
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var text = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(text, 1);
+        Grid.SetColumn(text, col++);
         grid.Children.Add(text);
+
+        if (muted || playing)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var audio = new FontIcon
+            {
+                Glyph = muted ? "\uE74F" : "\uE767",
+                FontSize = 12,
+                Opacity = muted ? 0.65 : 0.9,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            ToolTipService.SetToolTip(audio, muted ? "Muted" : "Playing audio");
+            Grid.SetColumn(audio, col);
+            grid.Children.Add(audio);
+        }
+
         return grid;
     }
 
@@ -1268,7 +1421,10 @@ public sealed class BrowserTab
         _tipUrl.Text = Urls.IsWeb(Url) ? Urls.Short(Url) : "";
         _tipUrl.Visibility = _tipUrl.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ToolTipService.SetToolTip(Item, Tip);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Item, (IsPrivate ? $"{title}, private" : title) + (_group != null ? $", in group {_group.Name}" : ""));
+        var audioSuffix = Muted ? ", muted" : PlayingAudio ? ", playing audio" : "";
+        var pinPrefix = Pinned ? "Pinned, " : "";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Item,
+            pinPrefix + (IsPrivate ? $"{title}, private" : title) + (_group != null ? $", in group {_group.Name}" : "") + audioSuffix);
     }
 
     private static string Describe(CoreWebView2WebErrorStatus status) => status switch
@@ -1296,7 +1452,7 @@ public sealed class BrowserTab
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or JsonException or KeyNotFoundException or ArgumentException)
         {
-            Engine.Log($"Snapshot failed: {e.Message}");
+            Log($"Snapshot failed: {e.Message}");
             return null;
         }
     }
@@ -1345,9 +1501,9 @@ public sealed class BrowserTab
 
     private async void StartNavigation(string url, bool typed)
     {
+        if (Core is not { } core) return;
         _typed = typed;
         _appNavigation = url;
-        var core = _view!.CoreWebView2;
         // The cookie policy for the site is in place before its first request, not racing it.
         if (Urls.IsWeb(url))
         {
@@ -1376,13 +1532,34 @@ public sealed class BrowserTab
 
     public void GoForward() => _view?.CoreWebView2?.GoForward();
 
-    public void ReloadOrStop()
+    public async void ReloadOrStop()
     {
-        var core = _view?.CoreWebView2;
-        if (core == null || Page != InternalPage.None) return;
-        if (Loading) core.Stop();
-        else if (Crashed && Url.Length > 0) { Crashed = false; core.Navigate(Url); }
+        if (Page != InternalPage.None) return;
+        if ((Unresponsive || _waitingForRenderer) && Url.Length > 0)
+            ResetView(_owner.ContentHost, Url);
+        if (Core is not { } core)
+        {
+            if (_initialUrl != null)
+            {
+                await EnsureViewAsync(_owner.ContentHost);
+                if (_owner.IsTabVisible(this)) Show(true);
+            }
+            return;
+        }
+        if (Crashed)
+        {
+            Crashed = false;
+            core.Reload();
+        }
+        else if (Loading) core.Stop();
         else core.Reload();
+    }
+
+    public void WaitForRenderer()
+    {
+        Unresponsive = false;
+        _waitingForRenderer = true;
+        Notify();
     }
 
     public void Print() => _view?.CoreWebView2?.ShowPrintUI(CoreWebView2PrintDialogKind.Browser);
@@ -1418,9 +1595,11 @@ public sealed class BrowserTab
     public void Close(Grid host)
     {
         if (_view == null) return;
-        host.Children.Remove(_view);
-        _view.Close();
+        var view = _view;
         _view = null;
+        _browserProcessId = 0;
+        host.Children.Remove(view);
+        view.Close();
     }
 
     // ---- Memory: live, suspended, discarded (NFR-06, design doc 7.2) ----------------------------
@@ -1441,21 +1620,25 @@ public sealed class BrowserTab
         Core?.IsDocumentPlayingAudio ?? false,
         Loading,
         _downloads > 0,
-        IsPrivate);
+        IsPrivate,
+        _editedDocument || _captureRequested || Engine.Settings.KeepActiveSites.Contains(Urls.Origin(Url), StringComparer.OrdinalIgnoreCase));
 
     /// <summary>Freezes the hidden page's renderer and asks WebView2 to use less memory. It wakes when shown.</summary>
     public async Task<bool> SuspendAsync()
     {
         var core = Core;
-        if (core == null || _suspended || _view?.Visibility == Visibility.Visible) return false;
+        if (core == null || !TabLifecycle.CanSuspend(Snapshot(_view?.Visibility == Visibility.Visible))) return false;
         try
         {
             core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
-            _suspended = await core.TrySuspendAsync();
+            var suspended = await core.TrySuspendAsync();
+            if (Core != core) return false;
+            _suspended = suspended;
+            if (_view?.Visibility == Visibility.Visible || Snapshot(false).KeepActive) Wake();
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException)
         {
-            Engine.Log($"Suspend failed: {e.Message}");
+            Log($"Suspend failed: {e.Message}");
             _suspended = false;
         }
         return _suspended;
@@ -1473,7 +1656,7 @@ public sealed class BrowserTab
             }
             catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException)
             {
-                Engine.Log($"Resume failed: {e.Message}");
+                Log($"Resume failed: {e.Message}");
             }
             _suspended = false;
         }
@@ -1484,21 +1667,41 @@ public sealed class BrowserTab
     /// Throws the page away and keeps only its address and title, like a tab restored at start-up.
     /// Showing the tab loads the address again; its back and forward list is lost (design doc 7.2).
     /// </summary>
-    public void Discard(Grid host)
+    public bool Discard(Grid host)
     {
-        if (_view == null || Page != InternalPage.None || !Urls.IsWeb(Url)) return;
+        if (Page != InternalPage.None || !Urls.IsWeb(Url) || !TabLifecycle.CanDiscard(Snapshot(_view?.Visibility == Visibility.Visible)))
+            return false;
+        ResetView(host, Url);
+        Discarded = true;
+        Notify();
+        return true;
+    }
+
+    public void ResetAfterBrowserExit(Grid host, uint processId)
+    {
+        if (_view == null || _browserProcessId != processId) return;
+        ResetView(host, Page == InternalPage.None && !IsBlank ? Url : null);
+        Crashed = _initialUrl != null;
+    }
+
+    private void ResetView(Grid host, string? url)
+    {
         _tipImage.Visibility = Visibility.Collapsed;
-        var url = Url;
         Close(host);
         _ready = null;
         _initialUrl = url;
         _suspended = false;
         _cosmeticScriptId = null;
+        _zoomScriptId = null;
+        _cookieControlsOn = false;
+        _cookieTask = Task.CompletedTask;
+        _downloadStarted = false;
+        _appliedCookieRestriction = null;
+        _appliedDark = false;
         Readerable = false;
         ReaderOpen = false;
         Blocked = 0;
-        Discarded = true;
-        Notify();
+        _editedDocument = _captureRequested = _waitingForRenderer = Unresponsive = Crashed = Loading = false;
     }
 }
 
@@ -1511,6 +1714,7 @@ public static class SitePermissions
         CoreWebView2PermissionKind.Microphone => "use your microphone",
         CoreWebView2PermissionKind.Geolocation => "know your location",
         CoreWebView2PermissionKind.Notifications => "show notifications",
+        CoreWebView2PermissionKind.ClipboardRead => "read your clipboard",
         _ => null,
     };
 
@@ -1520,6 +1724,7 @@ public static class SitePermissions
         CoreWebView2PermissionKind.Microphone => s.Microphone,
         CoreWebView2PermissionKind.Geolocation => s.Location,
         CoreWebView2PermissionKind.Notifications => s.Notifications,
+        CoreWebView2PermissionKind.ClipboardRead => s.Clipboard,
         CoreWebView2PermissionKind.Autoplay => s.Autoplay,
         _ => null,
     };
@@ -1530,6 +1735,7 @@ public static class SitePermissions
         CoreWebView2PermissionKind.Microphone => s with { Microphone = allow },
         CoreWebView2PermissionKind.Geolocation => s with { Location = allow },
         CoreWebView2PermissionKind.Notifications => s with { Notifications = allow },
+        CoreWebView2PermissionKind.ClipboardRead => s with { Clipboard = allow },
         CoreWebView2PermissionKind.Autoplay => s with { Autoplay = allow },
         _ => s,
     };

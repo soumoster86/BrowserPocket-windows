@@ -5,7 +5,7 @@ namespace BrowsePocket.Browser;
 /// <summary>What an unpacked extension's manifest.json says about it, for the confirmation before it is added (W-05).</summary>
 public sealed record ExtensionInfo(
     string Name, string Version, string Description, int ManifestVersion,
-    IReadOnlyList<string> Permissions, IReadOnlyList<string> Hosts, bool AllSites);
+    IReadOnlyList<string> Permissions, IReadOnlyList<string> Hosts, bool AllSites, bool HasToolbarAction = false);
 
 /// <summary>
 /// Reads an extension's manifest and says, in plain words, what it can do. An extension runs inside every page it
@@ -104,6 +104,7 @@ public static class ExtensionManifest
             Add("permissions", permissions);
             Add("optional_permissions", permissions);
             Add("host_permissions", hosts);
+            Add("optional_host_permissions", hosts);
             // In manifest version 2, addresses are in "permissions"; split them out.
             hosts.AddRange(permissions.Where(LooksLikeHost));
             permissions.RemoveAll(LooksLikeHost);
@@ -119,7 +120,9 @@ public static class ExtensionManifest
             }
             var distinctHosts = hosts.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             return new ExtensionInfo(name, Text("version"), Text("description"), manifestVersion,
-                permissions.Distinct(StringComparer.Ordinal).ToList(), distinctHosts, distinctHosts.Any(IsAllSites));
+                permissions.Distinct(StringComparer.Ordinal).ToList(), distinctHosts, distinctHosts.Any(IsAllSites),
+                new[] { "action", "browser_action", "page_action" }.Any(key =>
+                    root.TryGetProperty(key, out var action) && action.ValueKind == JsonValueKind.Object));
         }
         catch (JsonException)
         {

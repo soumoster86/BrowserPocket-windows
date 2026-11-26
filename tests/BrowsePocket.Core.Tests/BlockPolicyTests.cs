@@ -5,22 +5,22 @@ namespace BrowsePocket.Core.Tests;
 
 public class BlockPolicyTests
 {
-    [Fact]
-    public void The_sites_own_data_calls_are_never_answered_with_a_fake_empty_reply()
-    {
-        // Netflix: www.netflix.com calling its own player-log endpoint, or a sibling host on the same site.
-        Assert.False(BlockPolicy.ShouldAnswerWithEmptyReply(ResourceType.Xhr, "www.netflix.com", "www.netflix.com"));
-        Assert.False(BlockPolicy.ShouldAnswerWithEmptyReply(ResourceType.Xhr, "ichnaea-web.netflix.com", "www.netflix.com"));
-        Assert.False(BlockPolicy.ShouldAnswerWithEmptyReply(ResourceType.Xhr, "api.example.co.uk", "www.example.co.uk"));
-    }
+    [Theory]
+    [InlineData("https://www.netflix.com/msl/playapi/cadmium/logblob/?session=fixture", "www.netflix.com")]
+    [InlineData("https://logs.netflix.com/msl/playapi/cadmium/logblob/", "www.netflix.com")]
+    public void The_netflix_player_log_goes_through(string url, string pageHost) =>
+        Assert.False(BlockPolicy.ShouldAnswerWithEmptyReply(ResourceType.Xhr, url, pageHost));
 
-    [Fact]
-    public void Third_party_calls_are_still_dropped_and_fail_like_a_network_error()
-    {
-        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(ResourceType.Xhr, "stats.tracker.net", "www.netflix.com"));
-        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(ResourceType.Xhr, "www.netflix.com.evil.example", "www.netflix.com"));
-        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(ResourceType.Xhr, "127.0.0.1", "localhost"));
-    }
+    [Theory]
+    [InlineData("https://stats.example.co.uk/analytics/collect", "www.example.co.uk")]
+    [InlineData("https://www.netflix.com/analytics/collect", "www.netflix.com")]
+    [InlineData("https://www.netflix.com/msl/playapi/cadmium/logblob/extra", "www.netflix.com")]
+    [InlineData("https://www.netflix.com.evil.example/msl/playapi/cadmium/logblob/", "www.netflix.com")]
+    [InlineData("https://www.netflix.com/msl/playapi/cadmium/logblob/", "other.example")]
+    [InlineData("https://www.netflix.com:8443/msl/playapi/cadmium/logblob/", "www.netflix.com")]
+    [InlineData("http://www.netflix.com/msl/playapi/cadmium/logblob/", "www.netflix.com")]
+    public void Other_matched_data_requests_are_blocked(string url, string pageHost) =>
+        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(ResourceType.Xhr, url, pageHost));
 
     [Theory]
     [InlineData(ResourceType.Script)]
@@ -34,13 +34,13 @@ public class BlockPolicyTests
     [InlineData(ResourceType.Other)]
     public void Other_kinds_of_resource_are_dropped_even_from_the_same_site(ResourceType type)
     {
-        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(type, "www.example.com", "www.example.com"));
+        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(type, "https://www.netflix.com/msl/playapi/cadmium/logblob/", "www.netflix.com"));
     }
 
     [Fact]
     public void An_unknown_kind_is_dropped()
     {
-        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(null, "www.example.com", "www.example.com"));
+        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(null, "https://www.example.com/script", "www.example.com"));
     }
 
     [Theory]
@@ -67,9 +67,10 @@ public class BlockPolicyTests
         // logs.netflix.com is on netflix.com's site: both the OPTIONS preflight and the POST must reach it.
         var preflight = BlockPolicy.EffectiveType("OPTIONS", ResourceType.Other);
         var call = BlockPolicy.EffectiveType("POST", ResourceType.Xhr);
-        Assert.False(BlockPolicy.ShouldAnswerWithEmptyReply(preflight, "logs.netflix.com", "www.netflix.com"));
-        Assert.False(BlockPolicy.ShouldAnswerWithEmptyReply(call, "logs.netflix.com", "www.netflix.com"));
+        const string playerLog = "https://logs.netflix.com/msl/playapi/cadmium/logblob/";
+        Assert.False(BlockPolicy.ShouldAnswerWithEmptyReply(preflight, playerLog, "www.netflix.com"));
+        Assert.False(BlockPolicy.ShouldAnswerWithEmptyReply(call, playerLog, "www.netflix.com"));
         // A tracker on another site is still stopped, preflight and call alike.
-        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(preflight, "stats.tracker.net", "www.netflix.com"));
+        Assert.True(BlockPolicy.ShouldAnswerWithEmptyReply(preflight, "https://stats.tracker.net/", "www.netflix.com"));
     }
 }

@@ -21,11 +21,11 @@ public sealed partial class BrowserWindow
         Closed += (_, _) =>
         {
             ReadAloud.Instance.Changed -= OnReadAloudChanged;
-            if (ReadAloud.Instance.Owner == this) ReadAloud.Instance.Stop();
+            if (ReferenceEquals(ReadAloud.Instance.Owner, this)) ReadAloud.Instance.Stop();
         };
     }
 
-    private bool ReadingHere => ReadAloud.Instance is { Active: true } reading && reading.Owner == this;
+    private bool ReadingHere => ReadAloud.Instance is { Active: true } reading && ReferenceEquals(reading.Owner, this);
 
     private async void OnReadAloud(object sender, RoutedEventArgs e) => await ToggleReadAloudAsync();
 
@@ -88,8 +88,9 @@ public sealed partial class BrowserWindow
     private void OnReadAloudChanged()
     {
         var reading = ReadAloud.Instance;
-        var here = reading.Owner == this && (reading.Active || reading.Problem != null);
-        ReadAloudMenuItem.Text = reading.Active && reading.Owner == this ? "Stop reading aloud" : "Read aloud";
+        var ownsReading = ReferenceEquals(reading.Owner, this);
+        var here = ownsReading && (reading.Active || reading.Problem != null);
+        ReadAloudMenuItem.Text = reading.Active && ownsReading ? "Stop reading aloud" : "Read aloud";
         ReadAloudBar.Visibility = here ? Visibility.Visible : Visibility.Collapsed;
         if (!here) return;
         ReadAloudStatus.Text = reading.Problem ?? $"Reading aloud · {reading.Index + 1} of {reading.Count}";

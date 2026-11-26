@@ -70,7 +70,7 @@ public sealed partial class BrowserWindow : Window
     private bool _readerLoading;
 
     public BrowserWindow(bool isPrivate, IReadOnlyList<string> urls, int selected = 0, IReadOnlyList<string>? titles = null,
-        IReadOnlyList<TabGroup>? groups = null, IReadOnlyList<string?>? tabGroups = null)
+        IReadOnlyList<TabGroup>? groups = null, IReadOnlyList<string?>? tabGroups = null, IReadOnlyList<bool>? pinned = null)
     {
         IsPrivate = isPrivate;
         InitializeComponent();
@@ -131,6 +131,7 @@ public sealed partial class BrowserWindow : Window
         Engine.EngineUpdateAvailable += ShowEngineUpdate;
         Closed += (_, _) =>
         {
+            UnhookFind();
             Engine.EngineUpdateAvailable -= ShowEngineUpdate;
             Engine.SettingsChanged -= OnSettingsChanged;
             Engine.Downloads.Started -= OnDownloadStarted;
@@ -141,10 +142,15 @@ public sealed partial class BrowserWindow : Window
         Tabs.TabItemsChanged += (_, _) => HideAcceleratorTips(Tabs);
 
         if (urls.Count == 0) OpenTab(null, select: true);
-        for (var i = 0; i < urls.Count; i++) OpenTab(urls[i], select: i == selected, title: titles?.ElementAtOrDefault(i));
+        for (var i = 0; i < urls.Count; i++)
+        {
+            var tab = OpenTab(urls[i], select: i == selected, title: titles?.ElementAtOrDefault(i));
+            if (pinned?.ElementAtOrDefault(i) == true) tab.SetPinned(true);
+        }
         if (Tabs.SelectedItem == null && Tabs.TabItems.Count > 0) Tabs.SelectedIndex = 0;
         RestoreGroups(groups, tabGroups);
         if (Engine.EngineUpdateReady) ShowEngineUpdate();
+        UpdateRestoreBar();
         // A fresh install welcomes the person once, in the first normal window.
         if (!isPrivate && Engine.ShowIntro)
         {
@@ -203,6 +209,7 @@ public sealed partial class BrowserWindow : Window
 
     /// <summary>Where every tab's WebView2 lives; only the selected one is visible.</summary>
     public Grid ContentHost => ContentHostGrid;
+    internal bool IsTabVisible(BrowserTab tab) => _tabs.Contains(tab) && (tab == _current || InSplit(tab));
 
     public IReadOnlyList<BrowserTab> TabList => _tabs;
 
@@ -264,12 +271,19 @@ public sealed partial class BrowserWindow : Window
 
     // ---- Tabs ----------------------------------------------------------------------------
 
+    private int PinnedCount => _tabs.Count(t => t.Pinned);
+
     public BrowserTab OpenTab(string? url, bool select, BrowserTab? opener = null, string? title = null, int? at = null)
     {
         var tab = new BrowserTab(this, IsPrivate, url, title);
         tab.Item.ContextFlyout = BuildTabMenu(tab);
         tab.Changed += OnTabChanged;
-        var index = at is { } position ? Math.Clamp(position, 0, _tabs.Count) : opener != null ? _tabs.IndexOf(opener) + 1 : _tabs.Count;
+        tab.BlockedChanged += OnTabBlockedChanged;
+        tab.GroupChipTapped += OnGroupChipTapped;
+        var pinnedCount = PinnedCount;
+        var index = at is { } position ? Math.Clamp(position, 0, _tabs.Count)
+            : opener != null ? Math.Max(pinnedCount, _tabs.IndexOf(opener) + 1)
+            : _tabs.Count;
         _tabs.Insert(index, tab);
         Tabs.TabItems.Insert(index, tab.Item);
         if (opener?.GroupId is { } openerGroup && _groups.ContainsKey(openerGroup))
@@ -317,7 +331,7 @@ public sealed partial class BrowserWindow : Window
             switch (TabLifecycle.Decide(snapshot, lowMemory, allowDiscard))
             {
                 case TabAction.Suspend:
-                    if (await tab.SuspendAsync()) Engine.Log($"Suspended tab {Urls.DisplayHost(tab.Url)}");
+                    if (await tab.SuspendAsync()) tab.Log($"Suspended tab {Urls.DisplayHost(tab.Url)}");
                     break;
                 case TabAction.Discard:
                     due.Add((tab, snapshot.HiddenFor));
@@ -329,13 +343,31 @@ public sealed partial class BrowserWindow : Window
         {
             if (budget.Left <= 0)
             {
-                if (await tab.SuspendAsync()) Engine.Log($"Suspended tab {Urls.DisplayHost(tab.Url)}");
+                if (await tab.SuspendAsync()) tab.Log($"Suspended tab {Urls.DisplayHost(tab.Url)}");
                 continue;
             }
-            budget.Left--;
-            tab.Discard(ContentHostGrid);
-            Engine.Log($"Discarded tab {Urls.DisplayHost(tab.Url)}");
+            if (_tabs.Contains(tab) && tab != _current && !InSplit(tab) && tab.Discard(ContentHostGrid))
+            {
+                budget.Left--;
+                tab.Log($"Discarded tab {Urls.DisplayHost(tab.Url)}");
+            }
         }
+    }
+
+    internal void ResetAfterBrowserExit(uint processId)
+    {
+        foreach (var tab in _tabs) tab.ResetAfterBrowserExit(ContentHostGrid, processId);
+        UpdateToolbar();
+    }
+
+    internal async Task RestoreVisibleTabsAsync()
+    {
+        if (_current is not { } tab || tab.Page != InternalPage.None || tab.IsBlank) return;
+        await tab.EnsureViewAsync(ContentHostGrid);
+        if (_current != tab || !_tabs.Contains(tab)) return;
+        tab.Show(true);
+        UpdateToolbar();
+        await ShowSplitPartnerAsync(tab);
     }
 
     /// <summary>
@@ -406,31 +438,54 @@ public sealed partial class BrowserWindow : Window
         if (_tabs.Count < 2 || !_tabs.Contains(tab)) return null;
         var url = tab.Url;
         var title = tab.Title;
+        var pinned = tab.Pinned;
         RemoveForMove(tab);
-        return App.Current!.OpenWindow(IsPrivate, url.Length > 0 ? [url] : [], 0, [title]);
+        return App.Current!.OpenWindow(IsPrivate, url.Length > 0 ? [url] : [], 0, [title], pinned: [pinned]);
     }
 
-    /// <summary>The menu on a tab (right-click): reload, duplicate, move to a new window, close others, close.</summary>
+    /// <summary>The menu on a tab (right-click): reload, duplicate, pin, mute, split, move, groups, close.</summary>
     private MenuFlyout BuildTabMenu(BrowserTab tab)
     {
         var menu = new MenuFlyout();
-        void Add(string text, Action action, Func<bool>? enabled = null)
+        MenuFlyoutItem Add(string text, Action action, Func<bool>? enabled = null)
         {
             var item = new MenuFlyoutItem { Text = text };
             item.Click += (_, _) => action();
             menu.Items.Add(item);
             menu.Opening += (_, _) => item.IsEnabled = enabled?.Invoke() ?? true;
+            return item;
         }
         Add("Reload", () => { if (tab == _current) tab.ReloadOrStop(); else { Tabs.SelectedItem = tab.Item; tab.ReloadOrStop(); } }, () => Urls.IsWeb(tab.Url));
         Add("Duplicate tab", () => OpenTab(tab.Url.Length > 0 ? tab.Url : null, select: true, opener: tab, title: tab.Title), () => Urls.IsWeb(tab.Url));
+        var pinItem = Add("Pin tab", () => TogglePin(tab));
+        var muteItem = Add("Mute tab", () => tab.ToggleMute(), () => tab.Core != null && (tab.PlayingAudio || tab.Muted));
+        menu.Opening += (_, _) =>
+        {
+            pinItem.Text = tab.Pinned ? "Unpin tab" : "Pin tab";
+            muteItem.Text = tab.Muted ? "Unmute tab" : "Mute tab";
+        };
         Add("Open in split view", () => SplitWith(tab), () => _current != null && tab != _current && !IsSplit);
         Add("Move tab to new window", () => { if (InSplit(tab)) ExitSplit(); MoveToNewWindow(tab); }, () => _tabs.Count > 1);
         menu.Items.Add(new MenuFlyoutSeparator());
         AddGroupItems(menu, tab);
         menu.Items.Add(new MenuFlyoutSeparator());
-        Add("Close other tabs", () => { foreach (var other in _tabs.Where(t => t != tab).ToList()) CloseTab(other); }, () => _tabs.Count > 1);
+        Add("Close other tabs", () => { foreach (var other in _tabs.Where(t => t != tab && !t.Pinned).ToList()) CloseTab(other); }, () => _tabs.Any(t => t != tab && !t.Pinned));
         Add("Close tab", () => CloseTab(tab));
         return menu;
+    }
+
+    private void TogglePin(BrowserTab tab)
+    {
+        var next = !tab.Pinned;
+        tab.SetPinned(next);
+        var currentIndex = _tabs.IndexOf(tab);
+        if (currentIndex >= 0)
+        {
+            var targetIndex = next ? Math.Max(0, PinnedCount - 1) : PinnedCount;
+            if (currentIndex != targetIndex) MoveTabInStrip(tab, targetIndex);
+        }
+        RefreshGroupLook();
+        SaveSession();
     }
 
     private static void PlaceAtCursor(BrowserWindow window)
@@ -466,6 +521,9 @@ public sealed partial class BrowserWindow : Window
         if (index < 0) return;
         SelectNeighbourBeforeClosing(tab, index);
         tab.Changed -= OnTabChanged;
+        tab.BlockedChanged -= OnTabBlockedChanged;
+        tab.GroupChipTapped -= OnGroupChipTapped;
+        if (ReferenceEquals(tab.Core?.Find, _findApi)) UnhookFind();
         if (tab == _current) CloseReader();
         tab.Close(ContentHostGrid);
         _tabs.RemoveAt(index);
@@ -499,6 +557,9 @@ public sealed partial class BrowserWindow : Window
         StopReadingFor(tab);
         if (!IsPrivate && Urls.IsWeb(tab.Url)) _closed.Push((tab.Url, tab.Title));
         tab.Changed -= OnTabChanged;
+        tab.BlockedChanged -= OnTabBlockedChanged;
+        tab.GroupChipTapped -= OnGroupChipTapped;
+        if (ReferenceEquals(tab.Core?.Find, _findApi)) UnhookFind();
         if (tab == _current) CloseReader();
         tab.Close(ContentHostGrid);
         _tabs.RemoveAt(index);
@@ -536,6 +597,7 @@ private void ReopenClosedTab()
         if (_regrouping) return;
         var tab = (Tabs.SelectedItem as TabViewItem)?.Tag as BrowserTab;
         if (tab == null) return;
+        EnsureGroupExpanded(tab);
         CloseFind();
         CloseReader();
         CloseAiPanel(); // an answer belongs to the page it was asked about
@@ -596,6 +658,33 @@ private void ReopenClosedTab()
         SaveSession();
     }
 
+    private void OnTabBlockedChanged(BrowserTab tab)
+    {
+        if (tab == _current) UpdateShield(tab);
+    }
+
+    private void UpdateShield(BrowserTab tab)
+    {
+        ShieldCount.Text = tab.Blocked.ToString();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ShieldButton,
+            tab.BlockingOnHere ? SiteInfo.Plural(tab.Blocked) : "Blocking is off for this site");
+    }
+
+    private string? _starUrl;
+    private long _starBookmarkVersion = -1;
+    private bool _starIsBookmarked;
+
+    private bool IsBookmarkedCached(string url)
+    {
+        var version = Engine.Data.Bookmarks.Version;
+        if (_starBookmarkVersion == version && string.Equals(_starUrl, url, StringComparison.Ordinal))
+            return _starIsBookmarked;
+        _starIsBookmarked = Engine.Data.Bookmarks.IsBookmarked(url);
+        _starUrl = url;
+        _starBookmarkVersion = version;
+        return _starIsBookmarked;
+    }
+
     /// <summary>
     /// A page called window.close(). The tab closes, and if it was a pop-up its opener is selected again, so a sign-in
     /// pop-up hands the person back to the page that asked for it. The window's last tab isn't closed by a page.
@@ -613,6 +702,7 @@ private void ReopenClosedTab()
     public bool FocusTab(BrowserTab tab)
     {
         if (!_tabs.Contains(tab)) return false;
+        EnsureGroupExpanded(tab);
         Tabs.SelectedItem = tab.Item;
         Activate();
         return true;
@@ -713,24 +803,23 @@ private void ReopenClosedTab()
         ReloadIcon.Glyph = tab.Loading ? "" : "";
         ToolTipService.SetToolTip(ReloadButton, tab.Loading ? "Stop (Esc)" : "Reload (F5)");
         Progress.Visibility = tab.Loading ? Visibility.Visible : Visibility.Collapsed;
-        ShieldCount.Text = tab.Blocked.ToString();
+        UpdateShield(tab);
         ShieldButton.Visibility = web ? Visibility.Visible : Visibility.Collapsed;
         ShieldIcon.Opacity = tab.BlockingOnHere ? 1 : 0.4;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ShieldButton,
-            tab.BlockingOnHere ? SiteInfo.Plural(tab.Blocked) : "Blocking is off for this site");
         SecurityIcon.Glyph = tab.OfflineOf != null ? "\uE7C3" : tab.Page != InternalPage.None ? "" : tab.IsBlank ? ""
             : tab.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "" : "";
         SiteButton.IsEnabled = web;
         ReaderButton.Visibility = web && (tab.Readerable || tab.ReaderOpen) ? Visibility.Visible : Visibility.Collapsed;
         StarButton.Visibility = web && !IsPrivate ? Visibility.Visible : Visibility.Collapsed;
-        if (web && !IsPrivate) StarIcon.Glyph = Engine.Data.Bookmarks.IsBookmarked(tab.Url) ? "" : "";
+        if (web && !IsPrivate) StarIcon.Glyph = IsBookmarkedCached(tab.Url) ? "" : "";
         if (!_omniboxFocused) Omnibox.Text = tab.OfflineOf != null ? "Saved copy of " + Urls.Short(tab.OfflineOf) : DisplayText(tab.Url);
 
         var imitation = tab.Imitation;
         if (imitation != null) SecurityIcon.Glyph = ""; // a held address gets a warning, not a padlock
         var problem = imitation != null ? ($"{Urls.DisplayHost(tab.Url)} may be pretending to be {imitation.Brand}", $"{imitation.Why} Sites like this are used to steal passwords and card details. Only continue if you know and trust this address.")
             : tab.InsecureFallbackUrl is { } insecure ?("This site isn't secure", $"{Urls.DisplayHost(insecure)} doesn't support an encrypted connection, and HTTPS-only mode stopped the page from loading over plain http. Anything you send to it could be read by others on the network.")
-            : tab.Crashed ? ("This page crashed", "Something went wrong while showing this page. The rest of BrowsePocket is fine.")
+            : tab.Unresponsive ? ("This page isn't responding", "You can wait for the page or reload it.")
+            : tab.Crashed ? ("This page crashed", "Reload the page to try again.")
             : tab.Error is { } error ? ("This page can't be shown", error)
             : default;
         ErrorPanel.Visibility = problem == default || !web ? Visibility.Collapsed : Visibility.Visible;
@@ -743,6 +832,7 @@ private void ReopenClosedTab()
             ErrorContinue.Visibility = held ? Visibility.Visible : Visibility.Collapsed;
             ErrorContinue.Content = imitation != null ? "Continue to this site anyway" : "Continue to the http page";
             ErrorReload.Visibility = held ? Visibility.Collapsed : Visibility.Visible;
+            ErrorWait.Visibility = tab.Unresponsive ? Visibility.Visible : Visibility.Collapsed;
             var real = imitation?.RealSite is { Length: > 0 } site ? site : null;
             ErrorGoReal.Visibility = real != null ? Visibility.Visible : Visibility.Collapsed;
             ErrorGoReal.Content = real != null ? $"Go to {real}" : "";
@@ -937,8 +1027,10 @@ private void ReopenClosedTab()
 
     private void OnOmniboxLostFocus(object sender, RoutedEventArgs e)
     {
+        // A window that is closing takes the focus away too, after its XAML root has gone.
+        if (Root.XamlRoot is not { } xamlRoot) return;
         // Focus moving into the suggestion list is still "in" the omnibox.
-        if (FocusManager.GetFocusedElement(Root.XamlRoot) is DependencyObject focused && IsInside(focused, Omnibox)) return;
+        if (FocusManager.GetFocusedElement(xamlRoot) is DependencyObject focused && IsInside(focused, Omnibox)) return;
         _omniboxFocused = false;
         UpdateToolbar();
     }
@@ -1023,6 +1115,7 @@ private void ReopenClosedTab()
 
     private void OnForward(object sender, RoutedEventArgs e) => _current?.GoForward();
     private void OnReload(object sender, RoutedEventArgs e) => _current?.ReloadOrStop();
+    private void OnWaitForPage(object sender, RoutedEventArgs e) => _current?.WaitForRenderer();
 
     private void OnHome(object sender, RoutedEventArgs e) => GoHome();
 
@@ -1179,10 +1272,21 @@ private void ReopenClosedTab()
     public void SetZoom(BrowserTab tab, int percent)
     {
         percent = Zoom.Clamp(percent);
-        if (IsPrivate) _privateZoom[Urls.Origin(tab.Url)] = percent;
+        var origin = Urls.Origin(tab.Url);
+        if (IsPrivate) _privateZoom[origin] = percent;
         else Engine.Data.Sites.Put(Engine.Data.Sites.For(tab.Url) with { TextZoom = percent == Zoom.Default ? null : percent });
         tab.SetZoom(percent);
-        Engine.Log($"Zoom {percent}% for {Urls.DisplayHost(tab.Url)}");
+        foreach (var window in App.Current?.Windows ?? [])
+        {
+            if (window.IsPrivate != IsPrivate) continue;
+            if (IsPrivate && window != this) continue;
+            foreach (var other in window.TabList)
+            {
+                if (other != tab && other.Page == InternalPage.None && Urls.Origin(other.Url) == origin)
+                    other.SetZoom(percent);
+            }
+        }
+        tab.Log($"Zoom {percent}% for {Urls.DisplayHost(tab.Url)}");
         ShowNote($"Zoom {Zoom.Label(percent)} for {Urls.DisplayHost(tab.Url)}");
     }
 
@@ -1308,14 +1412,19 @@ private void ReopenClosedTab()
 
     private void HookFind(CoreWebView2 core)
     {
-        if (_findApi != null)
-        {
-            _findApi.MatchCountChanged -= OnFindCountChanged;
-            _findApi.ActiveMatchIndexChanged -= OnFindCountChanged;
-        }
+        if (ReferenceEquals(_findApi, core.Find)) return;
+        UnhookFind();
         _findApi = core.Find;
         _findApi.MatchCountChanged += OnFindCountChanged;
         _findApi.ActiveMatchIndexChanged += OnFindCountChanged;
+    }
+
+    private void UnhookFind()
+    {
+        if (_findApi == null) return;
+        _findApi.MatchCountChanged -= OnFindCountChanged;
+        _findApi.ActiveMatchIndexChanged -= OnFindCountChanged;
+        _findApi = null;
     }
 
     private void OnFindCountChanged(CoreWebView2Find sender, object args) => DispatcherQueue.TryEnqueue(UpdateFindCount);
@@ -1352,14 +1461,18 @@ private void ReopenClosedTab()
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException)
         {
-            Engine.Log($"Find failed: {e.Message}");
+            if (!IsPrivate) Engine.Log($"Find failed: {e.Message}");
         }
         UpdateFindCount();
     }
 
     public void CloseFind()
     {
-        if (FindBar.Visibility != Visibility.Visible) return;
+        if (FindBar.Visibility != Visibility.Visible)
+        {
+            UnhookFind();
+            return;
+        }
         FindBar.Visibility = Visibility.Collapsed;
         try
         {
@@ -1369,6 +1482,7 @@ private void ReopenClosedTab()
         {
             // The page went away; nothing is left to clear.
         }
+        UnhookFind();
         FindCount.Text = "";
         _current?.Focus();
     }
@@ -1438,8 +1552,171 @@ private void ReopenClosedTab()
     private void OnOpenAbout(object sender, RoutedEventArgs e) => OpenInternal(InternalPage.About);
     private void OnPrint(object sender, RoutedEventArgs e) => _current?.Print();
     private void OnClearData(object sender, RoutedEventArgs e) => _ = SettingsPage.ClearBrowsingDataAsync(this);
+    private void OnTabSearch(object sender, RoutedEventArgs e) => _ = ShowTabSearchAsync();
+    private void OnTabsMemory(object sender, RoutedEventArgs e) => _ = ShowTabsMemoryAsync();
 
     private void OnFind(object sender, RoutedEventArgs e) => ShowFind();
+
+    private void CloseActiveTab()
+    {
+        if (_current == null) return;
+        if (_current.Pinned)
+        {
+            ShowNote("This tab is pinned. Right-click it to unpin or close.");
+            return;
+        }
+        CloseTab(_current);
+    }
+
+    private sealed record TabSearchItem(string Title, string Detail, BrowserWindow? Window, BrowserTab? Tab, string? ClosedUrl);
+
+    private async Task ShowTabSearchAsync()
+    {
+        var query = new TextBox { PlaceholderText = "Search open and recently closed tabs…", Margin = new Thickness(0, 0, 0, 8) };
+        var list = new ListView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true, MaxHeight = 360 };
+        var dialog = new ContentDialog
+        {
+            Title = "Search tabs",
+            Content = new StackPanel { Width = 460, Children = { query, list } },
+            CloseButtonText = "Close",
+        };
+
+        List<TabSearchItem> BuildItems(string filter)
+        {
+            var items = new List<TabSearchItem>();
+            foreach (var w in App.Current?.Windows ?? [])
+            {
+                foreach (var t in w.TabList)
+                {
+                    var flags = new List<string>();
+                    if (w.IsPrivate) flags.Add("Private");
+                    if (t.Pinned) flags.Add("Pinned");
+                    if (w.GroupOf(t) is { } g) flags.Add(g.Name);
+                    if (t.Muted) flags.Add("Muted");
+                    else if (t.PlayingAudio) flags.Add("Audio");
+                    if (t.Discarded) flags.Add("Discarded");
+                    else if (t.State == TabState.Suspended) flags.Add("Suspended");
+                    var urlText = t.Url.Length > 0 ? Urls.Short(t.Url) : "New tab";
+                    var detail = flags.Count > 0 ? $"{string.Join(" · ", flags)} — {urlText}" : urlText;
+                    if (filter.Length == 0 || t.Title.Contains(filter, StringComparison.OrdinalIgnoreCase) || t.Url.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                        items.Add(new TabSearchItem(t.Title, detail, w, t, null));
+                }
+            }
+            if (!IsPrivate)
+            {
+                foreach (var (url, title) in _closed.Take(8))
+                {
+                    var display = string.IsNullOrWhiteSpace(title) ? Urls.Short(url) : title;
+                    if (filter.Length == 0 || display.Contains(filter, StringComparison.OrdinalIgnoreCase) || url.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                        items.Add(new TabSearchItem(display, $"Recently closed — {Urls.Short(url)}", null, null, url));
+                }
+            }
+            return items;
+        }
+
+        void Render()
+        {
+            var matches = BuildItems(query.Text.Trim());
+            list.Items.Clear();
+            foreach (var m in matches)
+            {
+                var panel = new StackPanel { Padding = new Thickness(0, 4, 0, 4), Tag = m };
+                panel.Children.Add(new TextBlock { Text = m.Title, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                panel.Children.Add(new TextBlock { Text = m.Detail, FontSize = 12, Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis });
+                list.Items.Add(panel);
+            }
+        }
+
+        void Pick(TabSearchItem m)
+        {
+            dialog.Hide();
+            if (m.Window != null && m.Tab != null)
+            {
+                m.Window.EnsureGroupExpanded(m.Tab);
+                m.Window.FocusTab(m.Tab);
+            }
+            else if (m.ClosedUrl != null)
+            {
+                OpenTab(m.ClosedUrl, select: true, title: m.Title);
+            }
+        }
+
+        query.TextChanged += (_, _) => Render();
+        query.KeyDown += (_, e) =>
+        {
+            if (e.Key == VirtualKey.Enter && list.Items.FirstOrDefault() is FrameworkElement { Tag: TabSearchItem first })
+            {
+                Pick(first);
+                e.Handled = true;
+            }
+        };
+        list.ItemClick += (_, e) =>
+        {
+            if (e.ClickedItem is FrameworkElement { Tag: TabSearchItem chosen }) Pick(chosen);
+        };
+        Render();
+        await ShowDialogAsync(dialog);
+    }
+
+    private async Task ShowTabsMemoryAsync()
+    {
+        var rows = new StackPanel { Spacing = 8 };
+        var dialog = new ContentDialog
+        {
+            Title = "Tabs and memory",
+            Content = new ScrollViewer { Content = rows, MaxHeight = 420, Width = 480 },
+            PrimaryButtonText = "Suspend idle tabs",
+            CloseButtonText = "Close",
+        };
+
+        void Render()
+        {
+            rows.Children.Clear();
+            foreach (var t in _tabs.ToList())
+            {
+                var grid = new Grid { ColumnSpacing = 8 };
+                grid.ColumnDefinitions.Add(new ColumnDefinition());
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var stateLabel = t == _current || InSplit(t) ? "Active"
+                    : t.Discarded ? "Discarded"
+                    : t.State == TabState.Suspended ? "Suspended"
+                    : t.State == TabState.Live ? "Live"
+                    : "New tab";
+                var info = new StackPanel();
+                info.Children.Add(new TextBlock { Text = t.Title, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                info.Children.Add(new TextBlock { Text = $"{stateLabel}{(t.PlayingAudio ? " · Audio" : "")}{(t.Pinned ? " · Pinned" : "")}", FontSize = 12, Opacity = 0.7 });
+                grid.Children.Add(info);
+
+                var canSuspend = TabLifecycle.CanSuspend(t.Snapshot(t == _current || InSplit(t)));
+                var suspendBtn = new Button { Content = "Suspend", IsEnabled = canSuspend, VerticalAlignment = VerticalAlignment.Center };
+                suspendBtn.Click += async (_, _) => { await t.SuspendAsync(); Render(); };
+                Grid.SetColumn(suspendBtn, 1);
+                grid.Children.Add(suspendBtn);
+
+                var canDiscard = t.Page == InternalPage.None && Urls.IsWeb(t.Url) && TabLifecycle.CanDiscard(t.Snapshot(t == _current || InSplit(t)));
+                var discardBtn = new Button { Content = "Discard", IsEnabled = canDiscard, VerticalAlignment = VerticalAlignment.Center };
+                discardBtn.Click += (_, _) => { t.Discard(ContentHostGrid); Render(); };
+                Grid.SetColumn(discardBtn, 2);
+                grid.Children.Add(discardBtn);
+
+                rows.Children.Add(grid);
+            }
+        }
+
+        Render();
+        if (await ShowDialogAsync(dialog) == ContentDialogResult.Primary)
+        {
+            var count = 0;
+            foreach (var t in _tabs.ToList())
+            {
+                if (t != _current && !InSplit(t) && await t.SuspendAsync())
+                    count++;
+            }
+            ShowNote(count == 0 ? "No idle live tabs to suspend" : count == 1 ? "Suspended 1 idle tab" : $"Suspended {count} idle tabs");
+        }
+    }
 
     private async void OnSavePdf(object sender, RoutedEventArgs e)
     {
@@ -1608,9 +1885,10 @@ private void ReopenClosedTab()
         Add(ctrl, VirtualKey.N, () => App.Current!.OpenWindow(false, []));
         Add(ctrlShift, VirtualKey.N, () => App.Current!.OpenWindow(true, []));
         Add(ctrlShift, VirtualKey.E, ToggleSplit);
+        Add(ctrlShift, VirtualKey.A, () => _ = ShowTabSearchAsync());
         Add(ctrlShift, VirtualKey.U, () => _ = ToggleReadAloudAsync());
-        Add(ctrl, VirtualKey.W, () => { if (_current != null) CloseTab(_current); });
-        Add(ctrl, VirtualKey.F4, () => { if (_current != null) CloseTab(_current); });
+        Add(ctrl, VirtualKey.W, CloseActiveTab);
+        Add(ctrl, VirtualKey.F4, CloseActiveTab);
         Add(ctrlShift, VirtualKey.T, ReopenClosedTab);
         Add(ctrl, VirtualKey.Tab, () => SelectTabOffset(1));
         Add(ctrlShift, VirtualKey.Tab, () => SelectTabOffset(-1));
@@ -1665,7 +1943,7 @@ private void ReopenClosedTab()
         var saved = _tabs.Where(t => Urls.IsWeb(t.Url) || t.Page != InternalPage.None).ToList();
         return new SessionWindow
         {
-            Tabs = saved.Select(t => new SessionTab(t.Url, t.Title, GroupOf(t)?.Id)).ToList(),
+            Tabs = saved.Select(t => new SessionTab(t.Url, t.Title, GroupOf(t)?.Id, t.Pinned)).ToList(),
             Selected = Math.Max(0, _current == null ? 0 : saved.IndexOf(_current)),
             Groups = GroupsForSession(saved),
         };
@@ -1676,25 +1954,73 @@ private void ReopenClosedTab()
         if (!IsPrivate) App.Current!.SaveSession();
     }
 
+    /// <summary>One empty new tab and nothing closed: restoring tabs from this window can replace it.</summary>
+    internal bool IsUnused => _tabs is [{ IsBlank: true }] && _closed.Count == 0;
+
+    /// <summary>Asks, in normal windows, whether to reopen the tabs left by a crash or a Windows shutdown.</summary>
+    internal void UpdateRestoreBar()
+    {
+        var waiting = IsPrivate ? 0 : App.Current!.UnansweredWindows.Sum(w => w.Tabs.Count);
+        if (waiting > 0)
+        {
+            var windows = App.Current!.UnansweredWindows.Count;
+            var what = waiting == 1 ? "1 tab was" : $"{waiting} tabs{(windows > 1 ? $" in {windows} windows" : "")} were";
+            RestoreBar.Message = $"{what} open when BrowsePocket last shut down unexpectedly.";
+        }
+        RestoreBar.IsOpen = waiting > 0;
+    }
+
+    private void OnRestoreTabs(object sender, RoutedEventArgs e) => App.Current!.RestorePreviousTabs(this);
+
+    private void OnDontRestoreTabs(object sender, RoutedEventArgs e) => App.Current!.DiscardPreviousTabs();
+
     /// <summary>
-    /// Closing the last private window wipes its profile before the views close; WebView2 also
-    /// discards InPrivate data on its own, and this makes the result independent of that timing.
+    /// Closing the last private window wipes its profile before the views close. Closing the last
+    /// normal window clears any WebView2 data requested by the "Clear on exit" toggles while the
+    /// normal profile is still alive.
     /// </summary>
     private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        if (!IsPrivate || _closingConfirmed || App.Current!.HasOtherPrivateWindow(this)) return;
+        if (_closingConfirmed) return;
+        if (IsPrivate)
+        {
+            if (App.Current!.HasOtherPrivateWindow(this)) return;
+            args.Cancel = true;
+            _closingConfirmed = true;
+            try
+            {
+                var profile = _tabs.Select(t => t.Core?.Profile).FirstOrDefault(p => p != null) ?? _readerView?.CoreWebView2?.Profile;
+                if (profile != null) await profile.ClearBrowsingDataAsync();
+            }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException)
+            {
+                Engine.Log($"Private data cleanup failed ({e.GetType().Name}).");
+            }
+            Engine.Downloads.ForgetPrivate();
+            foreach (var tab in _tabs.ToList()) tab.Close(ContentHostGrid);
+            _readerView?.Close();
+            Close();
+            return;
+        }
+
+        if (App.Current!.HasOtherNormalWindow(this)) return;
+        var s = Engine.Settings;
+        var kinds = (CoreWebView2BrowsingDataKinds)0;
+        if (s.ClearHistoryOnExit) kinds |= CoreWebView2BrowsingDataKinds.BrowsingHistory;
+        if (s.ClearCookiesOnExit) kinds |= CoreWebView2BrowsingDataKinds.AllSite;
+        if (s.ClearCacheOnExit) kinds |= CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage;
+        if (kinds == 0 || Engine.NormalProfile is not { } normalProfile) return;
+
         args.Cancel = true;
         _closingConfirmed = true;
         try
         {
-            var profile = _tabs.Select(t => t.Core?.Profile).FirstOrDefault(p => p != null) ?? _readerView?.CoreWebView2?.Profile;
-            if (profile != null) await profile.ClearBrowsingDataAsync();
+            await normalProfile.ClearBrowsingDataAsync(kinds);
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException)
         {
-            Engine.Log($"Private clear failed: {e.Message}");
+            Engine.Log($"Clear on exit failed: {e.Message}");
         }
-        Engine.Downloads.ForgetPrivate();
         foreach (var tab in _tabs.ToList()) tab.Close(ContentHostGrid);
         _readerView?.Close();
         Close();

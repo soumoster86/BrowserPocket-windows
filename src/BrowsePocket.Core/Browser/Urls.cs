@@ -253,3 +253,44 @@ public static partial class Suggestions
         }
     }
 }
+
+/// <summary>Strips known pure-tracking query parameters from web addresses without altering functional parameters.</summary>
+public static class TrackingParams
+{
+    private static readonly HashSet<string> ExactKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "fbclid", "gclid", "gbraid", "wbraid", "dclid", "msclkid",
+        "mc_cid", "mc_eid", "yclid", "_hsenc", "_hsmi", "hsCtaTracking",
+        "igshid", "igsh", "vero_id", "oly_enc_id", "oly_anon_id",
+        "wickedid", "twclid", "ttclid", "mkt_tok", "s_kwcid",
+    };
+
+    public static bool IsTrackingKey(string key) =>
+        key.StartsWith("utm_", StringComparison.OrdinalIgnoreCase) || ExactKeys.Contains(key);
+
+    /// <summary>Returns <paramref name="url"/> unchanged if no tracking parameters are present; otherwise returns the cleaned address.</summary>
+    public static string Strip(string url)
+    {
+        if (!Urls.IsWeb(url)) return url;
+        var hash = url.IndexOf('#');
+        var withoutFragment = hash < 0 ? url : url[..hash];
+        var fragment = hash < 0 ? "" : url[hash..];
+        var q = withoutFragment.IndexOf('?');
+        if (q < 0) return url;
+        var baseUrl = withoutFragment[..q];
+        var query = withoutFragment[(q + 1)..];
+        if (query.Length == 0) return url;
+
+        var kept = new List<string>();
+        var stripped = false;
+        foreach (var pair in query.Split('&'))
+        {
+            if (pair.Length == 0) continue;
+            var key = pair.SubstringBefore('=');
+            if (IsTrackingKey(key)) stripped = true;
+            else kept.Add(pair);
+        }
+        if (!stripped) return url;
+        return kept.Count == 0 ? baseUrl + fragment : $"{baseUrl}?{string.Join('&', kept)}{fragment}";
+    }
+}

@@ -157,6 +157,8 @@
                         <MenuFlyoutItem Text="New window" KeyboardAcceleratorTextOverride="Ctrl+N" Click="OnNewWindow" />
                         <MenuFlyoutItem Text="New private window" KeyboardAcceleratorTextOverride="Ctrl+Shift+N" Click="OnNewPrivateWindow" />
                         <MenuFlyoutItem x:Name="SplitMenuItem" Text="Split view" KeyboardAcceleratorTextOverride="Ctrl+Shift+E" Click="OnToggleSplit" />
+                        <MenuFlyoutItem Text="Search tabs…" KeyboardAcceleratorTextOverride="Ctrl+Shift+A" Click="OnTabSearch" />
+                        <MenuFlyoutItem Text="Tabs and memory…" Click="OnTabsMemory" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem Text="History" KeyboardAcceleratorTextOverride="Ctrl+H" Click="OnOpenHistory" />
                         <MenuFlyoutItem Text="Bookmarks" KeyboardAcceleratorTextOverride="Ctrl+Shift+O" Click="OnOpenBookmarks" />
@@ -192,6 +194,14 @@
             <InfoBar.ActionButton>
                 <Button x:Name="EngineRestart" Content="Restart BrowsePocket" Click="OnRestartForEngine" />
             </InfoBar.ActionButton>
+        </InfoBar>
+        <!-- After a crash or a Windows shutdown: ask before reopening the tabs (App.RestorePreviousTabs). -->
+        <InfoBar x:Name="RestoreBar" IsOpen="False" Severity="Informational" IsClosable="False" CornerRadius="0"
+                 Title="Restore your tabs?">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+                <Button Content="Restore" Style="{StaticResource AccentButtonStyle}" Click="OnRestoreTabs" />
+                <Button Content="Don't restore" Click="OnDontRestoreTabs" />
+            </StackPanel>
         </InfoBar>
         <!-- Streaming sites whose protected video only plays in browsers they approve: offer Edge (ProtectedVideo). -->
         <InfoBar x:Name="StreamingBar" IsOpen="False" Severity="Informational" IsClosable="True" CornerRadius="0"
@@ -468,6 +478,7 @@
                     <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{ThemeResource PocketMuted}" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button x:Name="ErrorReload" Content="Reload" Style="{StaticResource AccentButtonStyle}" Click="OnReload" />
+                        <Button x:Name="ErrorWait" Content="Wait" Click="OnWaitForPage" Visibility="Collapsed" />
                         <Button x:Name="ErrorBack" Content="Back to safety" Click="OnBack" />
                         <Button x:Name="ErrorGoReal" Style="{StaticResource AccentButtonStyle}" Click="OnGoToRealSite" Visibility="Collapsed" />
                         <Button x:Name="ErrorContinue" Content="Continue to the http page" Click="OnContinueInsecure" Visibility="Collapsed" />
@@ -606,12 +617,12 @@
                     <TextBlock Text="Click to use this side" Foreground="{ThemeResource PocketMuted}" TextAlignment="Center" />
                 </StackPanel>
             </Border>
-            <Border x:Name="SplitDivider" Grid.Column="1" Visibility="Collapsed" Background="{ThemeResource PocketOutline}"
+            <local:SplitterGrip x:Name="SplitDivider" Grid.Column="1" Visibility="Collapsed" Background="{ThemeResource PocketOutline}"
                     ToolTipService.ToolTip="Drag to resize; double-click for equal sides"
                     PointerPressed="OnDividerPressed" PointerMoved="OnDividerMoved" PointerReleased="OnDividerReleased"
                     PointerCanceled="OnDividerReleased" DoubleTapped="OnDividerDoubleTapped">
                 <Border Width="3" Height="44" CornerRadius="2" Background="{ThemeResource PocketMuted}" VerticalAlignment="Center" HorizontalAlignment="Center" />
-            </Border>
+            </local:SplitterGrip>
             <Border x:Name="PaneRing" Grid.Column="0" Visibility="Collapsed" BorderBrush="{ThemeResource PocketPrimary}"
                     BorderThickness="2" IsHitTestVisible="False" />
         </Grid>

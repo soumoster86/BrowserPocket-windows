@@ -4,6 +4,17 @@ namespace BrowsePocket.Core.Tests;
 
 public class TabLifecycleTests
 {
+    [Theory]
+    [InlineData(TabState.Live)]
+    [InlineData(TabState.Suspended)]
+    public void ProtectedTabsStayActiveUnderMemoryPressure(TabState state)
+    {
+        var tab = Hidden(120, state) with { KeepActive = true };
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(tab, lowMemory: true));
+        Assert.False(TabLifecycle.CanSuspend(tab));
+        Assert.False(TabLifecycle.CanDiscard(tab));
+    }
+
     private static TabSnapshot Hidden(double minutes, TabState state = TabState.Live, bool isPrivate = false) =>
         new(state, Visible: false, TimeSpan.FromMinutes(minutes), PlayingAudio: false, Loading: false, Downloading: false, isPrivate);
 

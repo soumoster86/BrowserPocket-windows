@@ -21,6 +21,8 @@ public class OmniboxTests
         Assert.Equal("https://example.dk", UrlInput.ToAddress("example.dk"));
         Assert.Equal("https://news.example.co.uk/world", UrlInput.ToAddress("news.example.co.uk/world"));
         Assert.Equal("https://example.com:8443/x", UrlInput.ToAddress("example.com:8443/x"));
+        Assert.Equal("https://portal.icu", UrlInput.ToAddress("portal.icu"));
+        Assert.Equal("https://demo.quest/app", UrlInput.ToAddress("demo.quest/app"));
     }
 
     [Fact]
@@ -73,6 +75,17 @@ public class OmniboxTests
     }
 
     [Fact]
+    public void TrackingParametersAreStrippedWithoutTouchingFunctionalParams()
+    {
+        Assert.Equal("https://example.com/post?id=42#top",
+            TrackingParams.Strip("https://example.com/post?utm_source=x&id=42&fbclid=abc123&UTM_MEDIUM=email#top"));
+        Assert.Equal("https://example.com/clean",
+            TrackingParams.Strip("https://example.com/clean?gclid=123&mc_eid=456"));
+        const string untouched = "https://example.com/search?q=utm_source&page=2";
+        Assert.Same(untouched, TrackingParams.Strip(untouched));
+    }
+
+    [Fact]
     public void EveryBuiltInEngineHasAValidTemplate()
     {
         foreach (var engine in SearchEngine.BuiltIn) Assert.True(SearchEngine.IsValidTemplate(engine.SearchUrl), engine.Name);
@@ -99,6 +112,10 @@ public class OmniboxTests
         Assert.Equal("example.com", Domains.Registrable("a.b.example.com"));
         Assert.Equal("example.co.uk", Domains.Registrable("shop.example.co.uk"));
         Assert.Equal("someone.github.io", Domains.Registrable("someone.github.io"));
+        Assert.Equal("my-app.pages.dev", Domains.Registrable("preview.my-app.pages.dev"));
+        // PSL wildcard (*.ck) and exception (!www.ck)
+        Assert.Equal("foo.bar.ck", Domains.Registrable("sub.foo.bar.ck"));
+        Assert.Equal("www.ck", Domains.Registrable("sub.www.ck"));
         Assert.True(Domains.SameSite("cdn.example.com", "www.example.com"));
         Assert.False(Domains.SameSite("example.com", "example.org"));
         Assert.False(Domains.SameSite("a.github.io", "b.github.io"));

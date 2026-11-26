@@ -84,6 +84,11 @@ public sealed class HistoryStore(Database db, Func<long>? clock = null)
 /// <summary>Bookmarks (FR-09) as a tree under the three root folders every browser's bookmark file knows.</summary>
 public sealed class BookmarkStore(Database db)
 {
+    private long _version;
+
+    /// <summary>Monotonically increases on any bookmark mutation, so UI toolbars can skip redundant queries.</summary>
+    public long Version => Interlocked.Read(ref _version);
+
     public const string Bar = "Bookmarks bar";
     public const string Mobile = "Mobile";
     public const string Other = "Other";
@@ -106,6 +111,7 @@ public sealed class BookmarkStore(Database db)
         if (db.Scalar<long>("SELECT COUNT(*) FROM bookmarks") > 0) return;
         for (var i = 0; i < Roots.Count; i++)
             db.Insert("INSERT INTO bookmarks (parentId, isFolder, title, url, position, createdAt) VALUES (NULL, 1, $1, NULL, $2, $3)", Roots[i], i, Now);
+        Interlocked.Increment(ref _version);
     }
 
     public List<Bookmark> All() => db.Query($"SELECT {Columns} FROM bookmarks ORDER BY id", Read);
@@ -147,18 +153,27 @@ public sealed class BookmarkStore(Database db)
         return true;
     }
 
-    public long Add(string url, string title, long? parentId) =>
-        db.Insert("INSERT INTO bookmarks (parentId, isFolder, title, url, position, createdAt) VALUES ($1, 0, $2, $3, $4, $5)",
+    public long Add(string url, string title, long? parentId)
+    {
+        var id = db.Insert("INSERT INTO bookmarks (parentId, isFolder, title, url, position, createdAt) VALUES ($1, 0, $2, $3, $4, $5)",
             parentId, string.IsNullOrWhiteSpace(title) ? url : title.Take(2_000), url, NextPosition(parentId), Now);
+        Interlocked.Increment(ref _version);
+        return id;
+    }
 
-    public long AddFolder(string name, long? parentId) =>
-        db.Insert("INSERT INTO bookmarks (parentId, isFolder, title, url, position, createdAt) VALUES ($1, 1, $2, NULL, $3, $4)",
+    public long AddFolder(string name, long? parentId)
+    {
+        var id = db.Insert("INSERT INTO bookmarks (parentId, isFolder, title, url, position, createdAt) VALUES ($1, 1, $2, NULL, $3, $4)",
             parentId, name.Take(2_000), NextPosition(parentId), Now);
+        Interlocked.Increment(ref _version);
+        return id;
+    }
 
     public void Rename(long id, string title, string? url = null)
     {
         if (url != null && !Urls.IsWeb(url)) return;
         db.Execute("UPDATE bookmarks SET title = $2, url = COALESCE($3, url) WHERE id = $1", id, title.Take(2_000), url);
+        Interlocked.Increment(ref _version);
     }
 
     /// <summary>Moves a bookmark or folder; a folder cannot move into itself or one of its own children.</summary>
@@ -168,6 +183,7 @@ public sealed class BookmarkStore(Database db)
         if (bookmark == null) return false;
         if (bookmark.IsFolder && (parentId == id || IsDescendant(parentId, id))) return false;
         db.Execute("UPDATE bookmarks SET parentId = $2, position = $3 WHERE id = $1", id, parentId, NextPosition(parentId));
+        Interlocked.Increment(ref _version);
         return true;
     }
 
@@ -183,13 +199,21 @@ public sealed class BookmarkStore(Database db)
     }
 
     /// <summary>Deletes a bookmark, or a folder with everything inside it.</summary>
-    public void Delete(long id) => db.InTransaction(() =>
+    public void Delete(long id)
     {
-        foreach (var child in Children(id)) Delete(child.Id);
-        db.Execute("DELETE FROM bookmarks WHERE id = $1", id);
-    });
+        db.InTransaction(() =>
+        {
+            foreach (var child in Children(id)) Delete(child.Id);
+            db.Execute("DELETE FROM bookmarks WHERE id = $1", id);
+        });
+        Interlocked.Increment(ref _version);
+    }
 
-    public void Clear() => db.Execute("DELETE FROM bookmarks");
+    public void Clear()
+    {
+        db.Execute("DELETE FROM bookmarks");
+        Interlocked.Increment(ref _version);
+    }
 
     /// <summary>Every bookmark as a tree under the root folders, for a bookmarks HTML file.</summary>
     public List<BookmarkNode> ExportTree()
@@ -250,13 +274,18 @@ public sealed class BookmarkStore(Database db)
                 if (target != null) Merge(node.Items, target, 1); else Merge([node], other, 1);
             }
         });
+        Interlocked.Increment(ref _version);
         return added;
     }
 
     /// <summary>Inserts a row with a fresh id (backup restore); returns the new id.</summary>
-    internal long Insert(Bookmark b, long? parentId) =>
-        db.Insert("INSERT INTO bookmarks (parentId, isFolder, title, url, position, createdAt) VALUES ($1, $2, $3, $4, $5, $6)",
+    internal long Insert(Bookmark b, long? parentId)
+    {
+        var id = db.Insert("INSERT INTO bookmarks (parentId, isFolder, title, url, position, createdAt) VALUES ($1, $2, $3, $4, $5, $6)",
             parentId, b.IsFolder, b.Title, b.IsFolder ? null : b.Url, NextPosition(parentId), b.CreatedAt);
+        Interlocked.Increment(ref _version);
+        return id;
+    }
 }
 
 /// <summary>The reading list (FR-11): pages saved for later.</summary>
@@ -310,11 +339,11 @@ public sealed class SiteSettingsStore
         Reload();
     }
 
-    private const string Columns = "origin, javascript, cookies3p, blocking, desktopMode, textZoom, darkening, camera, microphone, location, protectedMedia, popups, autoplay, updatedAt, notifications";
+    private const string Columns = "origin, javascript, cookies3p, blocking, desktopMode, textZoom, darkening, camera, microphone, location, protectedMedia, popups, autoplay, updatedAt, notifications, clipboard";
 
     private static SiteSettings Read(SqliteDataReader r) => new(r.GetString(0), r.NullableBool(1), r.NullableBool(2), r.NullableBool(3),
         r.NullableBool(4), r.NullableInt(5), r.NullableBool(6), r.NullableBool(7), r.NullableBool(8), r.NullableBool(9), r.NullableBool(10),
-        r.NullableBool(11), r.NullableBool(12), r.GetInt64(13), r.NullableBool(14));
+        r.NullableBool(11), r.NullableBool(12), r.GetInt64(13), r.NullableBool(14), r.NullableBool(15));
 
     public void Reload() => _cache = _db.Query($"SELECT {Columns} FROM site_settings", Read).ToDictionary(s => s.Origin);
 
@@ -338,9 +367,9 @@ public sealed class SiteSettingsStore
     }
 
     internal void Write(SiteSettings s) => _db.Execute($"""
-        INSERT OR REPLACE INTO site_settings ({Columns}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        INSERT OR REPLACE INTO site_settings ({Columns}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
         """, s.Origin, s.Javascript, s.Cookies3p, s.Blocking, s.DesktopMode, s.TextZoom, s.Darkening, s.Camera, s.Microphone, s.Location,
-        s.ProtectedMedia, s.Popups, s.Autoplay, s.UpdatedAt, s.Notifications);
+        s.ProtectedMedia, s.Popups, s.Autoplay, s.UpdatedAt, s.Notifications, s.Clipboard);
 
     public void Reset(string origin)
     {

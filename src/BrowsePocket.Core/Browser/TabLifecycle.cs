@@ -22,7 +22,8 @@ public readonly record struct TabSnapshot(
     bool PlayingAudio,
     bool Loading,
     bool Downloading,
-    bool IsPrivate);
+    bool IsPrivate,
+    bool KeepActive = false);
 
 /// <summary>
 /// Keeps memory in check with many tabs open (NFR-06), the way Chrome's memory saver does, without making a tab you were
@@ -43,17 +44,18 @@ public static class TabLifecycle
     /// <summary>Above this share of physical memory in use, hidden tabs are discarded early.</summary>
     public const int HighMemoryLoadPercent = 90;
 
+    private static bool IsIdle(TabSnapshot tab) =>
+        !tab.Visible && !tab.PlayingAudio && !tab.Loading && !tab.Downloading && !tab.KeepActive;
+
+    public static bool CanSuspend(TabSnapshot tab) => tab.State == TabState.Live && IsIdle(tab);
+
+    public static bool CanDiscard(TabSnapshot tab) => tab.State != TabState.None && !tab.IsPrivate && IsIdle(tab);
+
     /// <param name="allowDiscard">False when the person turned off freeing memory from idle tabs: tabs may then still be suspended, never discarded.</param>
     public static TabAction Decide(TabSnapshot tab, bool lowMemory, bool allowDiscard = true)
     {
-        // Nothing to save, or the user is looking at it, or it is busy: leave it alone.
-        if (tab.State == TabState.None || tab.Visible || tab.PlayingAudio || tab.Loading || tab.Downloading) return TabAction.Keep;
-
-        // Discarding a private tab would end its InPrivate session (and sign the user out of its
-        // sites) when it is the last one, so private tabs are only ever suspended.
-        var mayDiscard = !tab.IsPrivate && allowDiscard;
-        if (mayDiscard && tab.HiddenFor >= (lowMemory ? LowMemoryDiscardAfter : DiscardAfter)) return TabAction.Discard;
-        if (tab.State == TabState.Live && tab.HiddenFor >= (lowMemory ? LowMemorySuspendAfter : SuspendAfter)) return TabAction.Suspend;
+        if (allowDiscard && CanDiscard(tab) && tab.HiddenFor >= (lowMemory ? LowMemoryDiscardAfter : DiscardAfter)) return TabAction.Discard;
+        if (CanSuspend(tab) && tab.HiddenFor >= (lowMemory ? LowMemorySuspendAfter : SuspendAfter)) return TabAction.Suspend;
         return TabAction.Keep;
     }
 }

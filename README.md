@@ -88,9 +88,10 @@ Built and checked in the running app:
 
 - Tabs in the title bar, multiple and private windows, single instance (a second launch hands its link over).
 - Closing a window closes its tabs, and the next start shows the home page. Settings › Home and new tab page › "When
-  BrowsePocket starts" can be set to "Continue where I left off", which reopens the last window's tabs. After a crash, or
-  when BrowsePocket restarts itself (a new engine, a proxy change), the tabs come back either way. Checked by closing a
-  window with three tabs and starting again, with each setting, and by killing the app; the self-restart wasn't tried.
+  BrowsePocket starts" can be set to "Continue where I left off", which reopens the last window's tabs. Without it,
+  after a crash or a Windows shutdown a bar asks "Restore your tabs?" (Restore or Don't restore); until one is chosen the
+  tabs are kept, also across another crash or a normal close (not when history is cleared on exit). When BrowsePocket
+  restarts itself (a new engine, a proxy change), the tabs come back without asking. The self-restart wasn't tried.
 - Windows open maximised ("restore down" goes back to 1280 x 820). A window made by dragging a tab out keeps the normal size
   so it can sit where the tab was dropped (not tried with a real drag).
 - A new tab's address bar is empty, also when the cursor was already in the address bar of the tab before (it used to keep
@@ -106,8 +107,8 @@ Built and checked in the running app:
 - Blocking and a site's own data calls: WebView2 can only answer a blocked request, not cancel it, so BrowsePocket
   answers with an empty reply. That works like a network error for a third-party tracker, but is a fake success for the
   site's own XHR/fetch call, which broke Netflix playback ("sign-in problem", error D7121-1957-205064) because
-  EasyPrivacy lists Netflix's own player-log endpoint. The site's own XHR/fetch calls are now let through
-  (`BlockPolicy`); third-party calls, scripts, images and frames are still blocked.
+  EasyPrivacy lists Netflix's own player-log endpoint. `BlockPolicy` lets that specific HTTPS endpoint and its
+  preflight through on Netflix. Other requests still follow the filter lists, including first-party analytics.
 - Certificate errors: a bad certificate is always refused, but only the page being loaded earns the full-page error
   (now with the certificate wording instead of "you're offline"). A hidden background request to another server just
   fails, as in other browsers: Netflix calls privatecrosspartner.tls.prod.netflix.net, whose private certificate fails
@@ -160,7 +161,8 @@ Built and checked in the running app:
   for them, so BrowsePocket adds one from a folder you pick, after showing in plain words what its manifest asks for
   (every website, native messaging, history…, with a warning for the powerful ones), copies it into its own folder, and
   lists, switches off and removes extensions in Settings. Background code and the scripts an extension puts in pages
-  work; extensions that need their button or pop-up won't. Not in private windows. The same name can't be added twice.
+  work. The installer warns when an extension declares a toolbar button or popup, which WebView2 can't show.
+  Extensions are off in private windows. The same name can't be added twice.
 - First-run welcome (FR-40): three screens (what BrowsePocket does, theme, accent and address bar position, and Make
   default) over the window on a fresh install only (no settings file yet), once; Skip is on the first two screens, and
   About › "Show the welcome tour" plays it again. Updating an existing install doesn't show it.
@@ -181,14 +183,12 @@ Built and checked in the running app:
   updates itself and what doesn't, for the way the copy was installed: the web engine updates through Microsoft; the
   app updates through the Microsoft Store, or by installing a newer package over it when it came from a package file
   (it has no updater of its own and never checks for one).
-- Protected video (DRM): Netflix and Prime Video don't play in BrowsePocket, though the same account plays in Chrome
-  and Edge on the same PC. Inside the app the WebView2 engine offers PlayReady but can't start it (`createMediaKeys`
-  fails with "Failed to initialize CDM"), and its Widevine starts but the services refuse to license it (Prime Video's
-  `GetWidevineLicense` answers 403; Netflix shows E100/1044, "session expired" D7111-1957-205064 or a spinner). They
-  license only browsers they approve, so no setting in the app fixes it. Hiding PlayReady (0.7.4) didn't help and was
-  undone. Instead, on Netflix, Prime Video and other streaming sites a bar offers "Open in Microsoft Edge" (also in
-  the menu for any page), which hands the address to Edge (`ProtectedVideo`). Not offered in private windows' bar; the
-  menu item there asks first, since Edge saves the page in its history.
+- Protected video (DRM): Netflix and Prime Video play in BrowsePocket now. Earlier tests failed (Prime Video's
+  `GetWidevineLicense` answered 403; Netflix showed E100/1044, "session expired" D7111-1957-205064 or a spinner;
+  PlayReady failed with "Failed to initialize CDM"), so a bar offering "Open in Microsoft Edge" still shows on the
+  other streaming sites in `ProtectedVideo`, such as Disney+ and JioHotstar, which haven't been confirmed to play. The
+  menu offers Edge for any page. The bar isn't shown in private windows; the menu item there asks first, since Edge
+  saves the page in its history.
 - Look-alike address warning (Settings › Privacy, on by default): before a page loads, an address made to pass for
   one of about 50 well-known sites (paypa1.com, rnicrosoft.com, a Cyrillic "а" in paypal, paypal.com.sign-in.net,
   paypal.github.io) stops on a page offering the real site or "Continue anyway". Checked on the PC, nothing sent.
@@ -227,9 +227,9 @@ Built and checked in the running app:
 - Memory (NFR-06), like Chrome's memory saver: a hidden tab is first suspended (frozen in place; it wakes when shown, with
   no reload) after 5 minutes, and only discarded (put away to an address-only row; it reloads when shown) after 30. When
   Windows reports 90% memory in use these become 1 and 15 minutes, and at most one tab is discarded per 30-second check,
-  the longest unused first. Before 0.9.5 every hidden tab was discarded within 30 seconds of Windows crossing 90%, so on
-  a busy PC each tab reloaded when you came back to it. Private tabs, and tabs playing audio, loading or downloading,
-  are never discarded. Settings › Performance › "Free memory from tabs I haven't used for a long time" turns discarding
+  the longest unused first. Private tabs and tabs playing audio, loading or downloading are never discarded.
+  A page stays active after an edit or capture request until it loads a new document. Use the site's shield to keep
+  that origin active in the background. Settings › Performance › "Free memory from tabs I haven't used for a long time" turns discarding
   off (suspending stays). Checked with the debug clock (`BP_FAST_TABS`) on a PC at 93% memory: a tab revisited after a
   few scaled minutes did not reload, one idle for ~22 scaled minutes did, and discards came one at a time. With three
   heavy tabs, WebView2's private memory went from 381 MB to 352 MB (two suspended) to 218 MB (two discarded).
@@ -305,6 +305,8 @@ section 10 is retired for now. Real sites with more varied addresses still need 
 
 For testing the memory policy, a debug build started with `BP_FAST_TABS=30` runs its clock 30 times
 faster (5 minutes becomes 10 seconds).
+
+See the [browser smoke checks](tests/BrowserSmoke/README.md) for the packaged app and the automated Debug checks.
 
 Not verified yet:
 

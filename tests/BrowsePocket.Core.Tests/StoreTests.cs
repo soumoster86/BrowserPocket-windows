@@ -47,18 +47,25 @@ public sealed class StoreTests : IDisposable
     [Fact]
     public void BookmarksStarMoveAndDeleteFolders()
     {
+        var initialVersion = _data.Bookmarks.Version;
         Assert.Equal(BookmarkStore.Roots, _data.Bookmarks.Children(null).Select(b => b.Title));
         Assert.True(_data.Bookmarks.Toggle("https://pocket.example/", "Pocket"));
+        Assert.True(_data.Bookmarks.Version > initialVersion);
+        var vAfterToggleOn = _data.Bookmarks.Version;
         Assert.Equal(_data.Bookmarks.RootId(BookmarkStore.Bar), _data.Bookmarks.ByUrl("https://pocket.example/")!.ParentId);
         Assert.False(_data.Bookmarks.Toggle("https://pocket.example/", "Pocket"));
+        Assert.True(_data.Bookmarks.Version > vAfterToggleOn);
         Assert.False(_data.Bookmarks.IsBookmarked("https://pocket.example/"));
 
         var folder = _data.Bookmarks.AddFolder("Work", _data.Bookmarks.RootId(BookmarkStore.Other));
         var inner = _data.Bookmarks.AddFolder("Inner", folder);
         _data.Bookmarks.Add("https://a.example/", "A", inner);
         // A folder can't move into its own child.
+        var vBeforeInvalidMove = _data.Bookmarks.Version;
         Assert.False(_data.Bookmarks.Move(folder, inner));
+        Assert.Equal(vBeforeInvalidMove, _data.Bookmarks.Version);
         _data.Bookmarks.Delete(folder);
+        Assert.True(_data.Bookmarks.Version > vBeforeInvalidMove);
         Assert.Null(_data.Bookmarks.ByUrl("https://a.example/"));
         Assert.Null(_data.Bookmarks.ById(inner));
     }
@@ -88,12 +95,40 @@ public sealed class StoreTests : IDisposable
     [Fact]
     public void SiteSettingsAreCachedAndDroppedWhenDefault()
     {
-        _data.Sites.Put(new SiteSettings("https://news.example", Blocking: false, Camera: true));
+        _data.Sites.Put(new SiteSettings("https://news.example", Blocking: false, Camera: true, Clipboard: false));
         Assert.False(_data.Sites.For("https://news.example/a/b?c").Blocking);
         Assert.True(_data.Sites.For("https://news.example:443/").Camera);
+        Assert.False(_data.Sites.For("https://news.example/").Clipboard);
         Assert.Null(_data.Sites.For("https://other.example/").Blocking);
-        _data.Sites.Put(_data.Sites.For("https://news.example/") with { Blocking = null, Camera = null });
+        _data.Sites.Put(_data.Sites.For("https://news.example/") with { Blocking = null, Camera = null, Clipboard = null });
         Assert.Empty(_data.Sites.All());
+    }
+
+    [Fact]
+    public void MigratesV1DatabaseToAddClipboardColumn()
+    {
+        var v1Path = Path.Combine(_dir, "v1.db");
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={v1Path};Pooling=False"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE bookmarks (id INTEGER PRIMARY KEY, parentId INTEGER NULL, isFolder INTEGER NOT NULL, title TEXT NOT NULL, url TEXT NULL, position INTEGER NOT NULL, createdAt INTEGER NOT NULL);
+                CREATE TABLE history (id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL, visitCount INTEGER NOT NULL, typedCount INTEGER NOT NULL, lastVisit INTEGER NOT NULL);
+                CREATE TABLE reading_list (id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL, excerpt TEXT NOT NULL, archiveFile TEXT NULL, savedAt INTEGER NOT NULL, readAt INTEGER NULL);
+                CREATE TABLE site_settings (origin TEXT PRIMARY KEY, javascript INTEGER, cookies3p INTEGER, blocking INTEGER, desktopMode INTEGER, textZoom INTEGER, darkening INTEGER, camera INTEGER, microphone INTEGER, location INTEGER, protectedMedia INTEGER, popups INTEGER, autoplay INTEGER, notifications INTEGER, updatedAt INTEGER NOT NULL);
+                CREATE TABLE search_engines (id INTEGER PRIMARY KEY, name TEXT NOT NULL, searchUrl TEXT NOT NULL, suggestUrl TEXT NULL, position INTEGER NOT NULL);
+                CREATE TABLE pinned_sites (id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL, position INTEGER NOT NULL);
+                CREATE TABLE downloads (id INTEGER PRIMARY KEY, url TEXT NOT NULL, fileName TEXT NOT NULL, path TEXT NOT NULL, mimeType TEXT NOT NULL, totalBytes INTEGER NOT NULL, receivedBytes INTEGER NOT NULL, status TEXT NOT NULL, createdAt INTEGER NOT NULL);
+                INSERT INTO site_settings (origin, blocking, updatedAt) VALUES ('https://legacy.example', 0, 100);
+                PRAGMA user_version = 1;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        using var migrated = new BrowserData(v1Path, Path.Combine(_dir, "archives-v1"));
+        Assert.False(migrated.Sites.For("https://legacy.example").Blocking);
+        migrated.Sites.Put(migrated.Sites.For("https://legacy.example") with { Clipboard = true });
+        Assert.True(migrated.Sites.For("https://legacy.example").Clipboard);
     }
 
     [Fact]

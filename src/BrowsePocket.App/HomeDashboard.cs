@@ -140,6 +140,7 @@ public sealed partial class BrowserWindow
             ("Ad and tracker blocking", s.Blocking),
             ("Third-party cookie blocking", s.Block3pCookies),
             ("Cookie-banner hiding", s.HideCookieBanners),
+            ("Tracking-parameter stripping", s.StripTrackingParams),
             ("HTTPS-only", s.HttpsOnly),
             ("Do-not-sell (GPC)", s.Gpc),
             ("SmartScreen", s.SafeBrowsing),

@@ -57,7 +57,7 @@ public static class IdmService
     public static bool CanHandle(string? url) => Available && url != null && Browser.Urls.IsWeb(url);
 
     /// <summary>Sends one address to IDM, with this page's cookies and address as referrer. False when IDM didn't take it.</summary>
-    public static async Task<bool> SendAsync(CoreWebView2 core, string url, string? referer)
+    public static async Task<bool> SendAsync(CoreWebView2 core, string url, string? referer, bool isPrivate)
     {
         if (!CanHandle(url)) return false;
         var cookies = "";
@@ -68,12 +68,12 @@ public static class IdmService
         }
         catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException)
         {
-            Engine.Log($"IDM: cookies not read: {e.Message}");
+            if (!isPrivate) Engine.Log($"IDM: cookies not read: {e.Message}");
         }
-        return Send(url, referer ?? "", cookies);
+        return Send(url, referer ?? "", cookies, isPrivate);
     }
 
-    private static bool Send(string url, string referer, string cookies)
+    private static bool Send(string url, string referer, string cookies, bool isPrivate)
     {
         try
         {
@@ -82,7 +82,7 @@ public static class IdmService
             {
                 // Flag 0: IDM shows its own "Download File Info" window, as it does from other browsers.
                 var result = transmitter.SendLinkToIDM(url, referer, cookies, "", "", "", "", "", 0);
-                Engine.Log($"IDM: sent {Browser.Urls.Host(url)} -> 0x{result:X8}");
+                if (!isPrivate) Engine.Log($"IDM: sent {Browser.Urls.Host(url)} -> 0x{result:X8}");
                 return result >= 0;
             }
             finally
@@ -92,7 +92,7 @@ public static class IdmService
         }
         catch (Exception e) when (e is COMException or InvalidCastException or UnauthorizedAccessException or FileNotFoundException)
         {
-            Engine.Log($"IDM: could not send: {e.GetType().Name}: {e.Message}");
+            if (!isPrivate) Engine.Log($"IDM: could not send: {e.GetType().Name}: {e.Message}");
             return false;
         }
     }

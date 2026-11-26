@@ -11,6 +11,7 @@ namespace BrowsePocket.App;
 public sealed partial class BrowserWindow
 {
     private string? _barSignature;
+    private long _barBookmarkVersion = -1;
     private readonly List<(Bookmark Item, Button Button)> _barButtons = [];
 
     /// <summary>Shows or hides the bar for the setting and the selected tab, and rebuilds it when the folder changed.</summary>
@@ -20,9 +21,12 @@ public sealed partial class BrowserWindow
         var show = !IsPrivate && (mode == "ALWAYS" || (mode == "NEWTAB" && _current?.IsBlank == true));
         BarHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) return;
+        var version = Engine.Data.Bookmarks.Version;
+        if (_barSignature != null && _barBookmarkVersion == version) return;
         var folder = Engine.Data.Bookmarks.RootId(BookmarkStore.Bar);
         var items = folder == null ? [] : Engine.Data.Bookmarks.Children(folder);
         var signature = string.Join('|', items.Select(i => $"{i.Id}:{i.IsFolder}:{i.Title}:{i.Url}"));
+        _barBookmarkVersion = version;
         if (signature == _barSignature) return;
         _barSignature = signature;
         BarItems.Children.Clear();

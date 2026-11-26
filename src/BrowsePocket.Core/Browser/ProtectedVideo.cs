@@ -1,18 +1,15 @@
 namespace BrowsePocket.Browser;
 
 /// <summary>
-/// Streaming sites whose protected (DRM) video doesn't play in BrowsePocket, and the way to hand a page to Edge.
+/// Streaming sites whose protected (DRM) video may not play in BrowsePocket, and the way to hand a page to Edge.
 ///
-/// They only license video to browsers they approve. In BrowsePocket's WebView2 engine, Widevine licences are refused
-/// (Prime Video answers 403, Netflix shows E100) and PlayReady doesn't start, while the same account plays in Chrome
-/// and Edge. Nothing an app can change fixes that, so these sites get a one-click "Open in Microsoft Edge".
+/// Netflix and Prime Video are not listed: they play in BrowsePocket. The services below keep the suggestion to open
+/// the page in Microsoft Edge.
 /// </summary>
 public static class ProtectedVideo
 {
     private static readonly (string Domain, string Name)[] Sites =
     [
-        ("netflix.com", "Netflix"),
-        ("primevideo.com", "Prime Video"),
         ("disneyplus.com", "Disney+"),
         ("hotstar.com", "JioHotstar"),
         ("jiohotstar.com", "JioHotstar"),

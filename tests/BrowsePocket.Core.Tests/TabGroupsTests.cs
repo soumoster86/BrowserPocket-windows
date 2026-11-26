@@ -101,20 +101,23 @@ public class TabGroupsTests
                 [
                     new SessionWindow
                     {
-                        Tabs = [new SessionTab("https://a.example/", "A", "g1"), new SessionTab("https://b.example/", "B")],
-                        Groups = [new TabGroup("g1", "Work", "GREEN")],
+                        Tabs = [new SessionTab("https://a.example/", "A", "g1", Pinned: true), new SessionTab("https://b.example/", "B")],
+                        Groups = [new TabGroup("g1", "Work", "GREEN", Collapsed: true)],
                     },
                 ],
             });
             var back = store.Load().Windows.Single();
             Assert.Equal("g1", back.Tabs[0].Group);
+            Assert.True(back.Tabs[0].Pinned);
             Assert.Null(back.Tabs[1].Group);
-            Assert.Equal(new TabGroup("g1", "Work", "GREEN"), back.Groups.Single());
+            Assert.False(back.Tabs[1].Pinned);
+            Assert.Equal(new TabGroup("g1", "Work", "GREEN", Collapsed: true), back.Groups.Single());
 
-            // A session saved before groups existed: no "groups", no "group".
+            // A session saved before groups/pinning existed: no "groups", no "group", no "pinned", no "collapsed".
             File.WriteAllText(path, """{ "windows": [ { "tabs": [ { "url": "https://a.example/", "title": "A" } ], "selected": 0 } ] }""");
             var old = store.Load().Windows.Single();
             Assert.Null(old.Tabs[0].Group);
+            Assert.False(old.Tabs[0].Pinned);
             Assert.Empty(old.Groups);
         }
         finally

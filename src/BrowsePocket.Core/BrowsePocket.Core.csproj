@@ -15,8 +15,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The starter filter list and Readability.js, the same files the Android app ships. -->
+    <!-- The starter filter list, Readability.js, and Mozilla Public Suffix List. -->
     <EmbeddedResource Include="Assets\**\*" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BrowsePocket.Core.Tests" />
   </ItemGroup>
 
 </Project>
