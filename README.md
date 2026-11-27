@@ -110,6 +110,11 @@ Built and checked in the running app:
   site's own XHR/fetch call, which broke Netflix playback ("sign-in problem", error D7121-1957-205064) because
   EasyPrivacy lists Netflix's own player-log endpoint. `BlockPolicy` lets that specific HTTPS endpoint and its
   preflight through on Netflix. Other requests still follow the filter lists, including first-party analytics.
+- Pages a server sends with an error status are shown, as in other browsers: a site's own "not found" page, and security
+  checks such as Cloudflare's "Just a moment…" (sent as 403 or 503, sometimes waiting for a click). The engine reports
+  them as failed loads, and BrowsePocket used to cover them with "This page can't be shown (Unknown)". They aren't
+  added to history; the page a check lets you through to is. Checked with a local imitation (403, 503, 404) and a public
+  Cloudflare test page, which passed on its own.
 - Certificate errors: a bad certificate is always refused, but only the page being loaded earns the full-page error
   (now with the certificate wording instead of "you're offline"). A hidden background request to another server just
   fails, as in other browsers: Netflix calls privatecrosspartner.tls.prod.netflix.net, whose private certificate fails

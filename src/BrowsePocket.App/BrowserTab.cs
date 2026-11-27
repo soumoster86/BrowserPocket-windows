@@ -417,9 +417,15 @@ public sealed class BrowserTab
                 Notify();
                 return;
             }
-            Error = e.IsSuccess || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled ? Error : _certificateError ?? Describe(e.WebErrorStatus);
+            // The engine counts a page the server sent with an error status as a failed load. That page is the site's own:
+            // its "not found" page, or a security check such as Cloudflare's "Just a moment…" (sent as 403 or 503, and
+            // sometimes waiting for a click). It is shown, as other browsers do; only a load that got no answer is an error.
+            var serverPage = !e.IsSuccess && e.WebErrorStatus == CoreWebView2WebErrorStatus.Unknown && e.HttpStatusCode >= 400
+                && _certificateError == null;
+            Error = e.IsSuccess || serverPage || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled ? Error : _certificateError ?? Describe(e.WebErrorStatus);
+            // Not a visit: a mistyped address's 404 stays out of history, and a check page is recorded once it lets you through.
             if (e.IsSuccess) RecordVisit(core.Source, core.DocumentTitle);
-            LogLoadStats(e.IsSuccess, e.WebErrorStatus);
+            LogLoadStats(e.IsSuccess, e.WebErrorStatus, e.HttpStatusCode);
             Notify();
             if (e.IsSuccess) await CheckReaderableAsync(core);
         };
@@ -931,10 +937,11 @@ public sealed class BrowserTab
     private long _navigationStart;
 
     /// <summary>Writes this page load's request count and handler time to the debug log.</summary>
-    private void LogLoadStats(bool success, CoreWebView2WebErrorStatus status = CoreWebView2WebErrorStatus.Unknown)
+    private void LogLoadStats(bool success, CoreWebView2WebErrorStatus status = CoreWebView2WebErrorStatus.Unknown, int httpStatus = 0)
     {
         var ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        Log($"Load {(success ? "ok" : $"failed ({status})")} {Urls.DisplayHost(Url)}: {(System.Diagnostics.Stopwatch.GetTimestamp() - _navigationStart) * ms:N0} ms, " +
+        var outcome = success ? "ok" : httpStatus >= 400 ? $"with HTTP {httpStatus}" : $"failed ({status})";
+        Log($"Load {outcome} {Urls.DisplayHost(Url)}:{(System.Diagnostics.Stopwatch.GetTimestamp() - _navigationStart) * ms:N0} ms, " +
             $"{_requests} requests, {Blocked} blocked, handler total {_handlerTicks * ms:N1} ms, max {_maxHandlerTicks * ms:N2} ms, blocking {(BlockingOnHere ? "on" : "off")}");
     }
 
