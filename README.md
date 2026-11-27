@@ -101,6 +101,11 @@ Built and checked in the running app:
 - Omnibox with suggestions from open tabs, bookmarks and history (search-engine suggestions opt-in), search words on results pages.
 - History (recorded on each visit, including an address a page changes without loading again once it has stayed for a
   second, grouped by day, search, delete, clear by time range), bookmarks (star, Ctrl+D, folders, edit, move, delete, HTML import and export), reading list.
+- Clear browsing data (Ctrl+Shift+Delete): history, cookies and site data, cache, saved passwords, the form entries
+  the engine remembered (names, addresses and other typed text) and the downloads list, by time range. The engine's
+  data is cleared through a hidden view made for the job, so it works with no web page open (before, it was skipped
+  then, while the note said it was cleared). From a private window only history and the downloads list are cleared,
+  and the note says so. Checked with a local form on a test profile.
 - Blocking with per-site switch, JavaScript and pop-ups per site, permission prompts (camera, microphone, location, notifications) with remembered answers, clearing one site's data.
 - Pop-ups only right after a real click or key press. WebView2 reports timer-driven pop-ups as user-initiated, so a page script reports trusted input instead.
 - Shortcuts work while a page has focus: a script forwards BrowsePocket's own keys, with a per-run secret, because WebView2 keeps keys from XAML accelerators.
@@ -127,10 +132,10 @@ Built and checked in the running app:
   Checked with local pages: a tracker's cookie is still not sent back, and a pop-up that posts to its opener and closes
   does both. Not checked against real Google sign-in (it needs a Google account); a site that still fails can be
   allowed third-party cookies from its shield panel.
-- Privacy dashboard on the new-tab page (Settings › Home and new tab page, on by default): ads and trackers blocked
+- Privacy dashboard on the new-tab page (a widget, Settings › Home page widgets, on by default): ads and trackers blocked
   over 7, 30 or 90 days, an estimate of data not downloaded (20 KB per blocked request), the last seven days as a small
   bar chart, the top trackers (and, when there's room, the top sites), and the protections in one line that opens
-  Privacy settings. Beside the weather when both are on and the page is wide enough, else one above the other. Counts
+  Privacy settings. Narrower (one list) when it shares a row with another widget. Counts
   are kept on this PC only (`PrivacyStats`, privacy-stats.json, 90 days plus an all-time total), name sites like
   history does, so clearing history (the button, or "Clear history when the last window closes") removes those names; the
   totals (how many were blocked each day, and in all) name no site and stay, and only "Reset the counts" removes them.
@@ -236,9 +241,22 @@ Built and checked in the running app:
   Programs and scripts are never opened. WebView2 inside WinUI doesn't pass file drops to pages by itself.
 - New-tab page layout: the date, name and a greeting; a large search box; the weather in a card tinted with the accent;
   "Top sites" as even tiles with a letter avatar in a colour taken from the address and a short name ("Google Drive",
-  not "Home - Google Drive"), with nothing fetched for them; and headlines as a grid of cards (two columns when wide)
-  with the first story featured. It follows the window's width, including one side of a split view.
-- New-tab page weather and headlines (Settings › New tab page; both off until chosen): a forecast for a city you
+  not "Home - Google Drive"), with nothing fetched for them; then the widgets. It follows the window's width, including
+  one side of a split view.
+- Home page widgets, in the manner of Vivaldi's dashboard: each is a card with its name and a More options menu (Move
+  up, Move down, Widget settings, Remove from home page); Add widget lists them all and adds one at the end. Narrow
+  cards sit two to a row from a 720-pixel-wide page, each in the shorter column; News always takes the full width.
+  Widgets: Privacy, Weather, News (headlines as cards of one size, three or two across, a page at a time with
+  previous/next), Calendar (this month, today marked, weeks starting as in Windows or on Monday or Sunday), Tasks (add,
+  tick off, delete; ticked-off ones kept or hidden), Sticky note (yellow, green, blue or pink; saved as you type),
+  Currency converter (the ECB's daily rates for 30 currencies from Frankfurter, no key, at most every 6 hours; the
+  request names no currency or amount, the sums are done on the PC) and Tip of the day. Each has its switch and
+  options in Settings › Home page widgets; the order is `WidgetOrder` in settings.json, and the note and tasks are in
+  widgets.json (this PC only, not in a backup; a file that can't be read is never written over). Private windows show
+  no widgets. Checked in a test copy with mocked feeds: adding all eight from Add widget, the picker's "on the home
+  page" state, converting with the rates, the calendar's today, news pages, adding, ticking and removing tasks, the
+  note being saved, Move up, Remove, Widget settings, and the note and tasks coming back after a restart.
+- New-tab page weather and headlines (Settings › Home page widgets; both off until chosen): a forecast for a city you
   search for (Open-Meteo, no key; only the place's coordinates are sent, never your location), and text headlines from
   the RSS/Atom feeds you tick (10 presets, or add your own https address). Requests go from this PC with no cookies
   or referrer, at most every 30 minutes, and the last result is cached so the page draws at once. Never in private windows.

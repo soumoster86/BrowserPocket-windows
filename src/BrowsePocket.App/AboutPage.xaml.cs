@@ -68,6 +68,7 @@ public sealed partial class AboutPage : UserControl
             (s.SearchSuggestions, $"Your search engine ({Engine.CurrentEngine.Name}), as you type in the address bar: only when “Suggestions from the search engine” is on."),
             (s.ShowWeather, "Open-Meteo.com: the forecast for the place you chose, only when the weather is on."),
             (s.ShowNews, "The news sites you picked: their headlines, at most every 30 minutes, only when news is on."),
+            (s.ShowCurrency, "Frankfurter (frankfurter.dev): the European Central Bank's exchange rates, at most every 6 hours, only when the currency converter is on."),
             (Engine.Ai.HasKey, "OpenAI: only the text of an AI action you choose, with your own key."),
             (s.SafeBrowsing, "Microsoft SmartScreen: addresses and downloads it checks for threats."),
             (Engine.StartedSecureDns.Address() != null && Engine.SecureDnsProblem == null, "Your secure DNS service: the names of the sites you open, to look up their addresses, when Secure DNS is on."),

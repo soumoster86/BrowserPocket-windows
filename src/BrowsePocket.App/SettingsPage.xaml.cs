@@ -813,6 +813,25 @@ public sealed partial class SettingsPage : UserControl
     private void FillNewTab()
     {
         var s = Engine.Settings;
+        CalendarToggle.IsOn = s.ShowCalendar;
+        WeekStartChoice.SelectedIndex = s.CalendarWeekStart switch { "MONDAY" => 1, "SUNDAY" => 2, _ => 0 };
+        WeekStartChoice.Visibility = s.ShowCalendar ? Visibility.Visible : Visibility.Collapsed;
+        TasksToggle.IsOn = s.ShowTasks;
+        DoneTasksBox.IsChecked = s.ShowDoneTasks;
+        DoneTasksBox.Visibility = ClearDoneTasksButton.Visibility = s.ShowTasks ? Visibility.Visible : Visibility.Collapsed;
+        NotesToggle.IsOn = s.ShowNotes;
+        NoteColorChoice.SelectedIndex = Math.Max(0, Array.IndexOf(WidgetData.NoteColors, s.NoteColor));
+        NoteColorChoice.Visibility = s.ShowNotes ? Visibility.Visible : Visibility.Collapsed;
+        CurrencyToggle.IsOn = s.ShowCurrency;
+        var (from, to) = WidgetData.Currencies(s);
+        foreach (var box in new[] { CurrencyFromChoice, CurrencyToChoice })
+        {
+            if (box.Items.Count == 0) foreach (var (code, name) in BrowsePocket.Home.ExchangeRates.Currencies) box.Items.Add($"{code} · {name}");
+        }
+        CurrencyFromChoice.SelectedIndex = WidgetData.CurrencyIndex(from);
+        CurrencyToChoice.SelectedIndex = WidgetData.CurrencyIndex(to);
+        CurrencyDefaults.Visibility = s.ShowCurrency ? Visibility.Visible : Visibility.Collapsed;
+        TipToggle.IsOn = s.ShowTip;
         WeatherToggle.IsOn = s.ShowWeather;
         WeatherOptions.Visibility = s.ShowWeather ? Visibility.Visible : Visibility.Collapsed;
         WeatherPlaceLabel.Text = s.WeatherPlace is { } place ? "Place: " + place.Label : "No place chosen yet. Search for a city below.";
@@ -829,6 +848,41 @@ public sealed partial class SettingsPage : UserControl
             box.Click += OnNewsSourceClicked;
             NewsSourceList.Children.Add(box);
         }
+    }
+
+    private void OnWeekStartChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || WeekStartChoice.SelectedIndex < 0) return;
+        var start = WeekStartChoice.SelectedIndex switch { 1 => "MONDAY", 2 => "SUNDAY", _ => "AUTO" };
+        Engine.UpdateSettings(s => s with { CalendarWeekStart = start });
+    }
+
+    private void OnDoneTasksClicked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var keep = DoneTasksBox.IsChecked == true;
+        Engine.UpdateSettings(s => s with { ShowDoneTasks = keep });
+    }
+
+    private void OnClearDoneTasks(object sender, RoutedEventArgs e)
+    {
+        var removed = WidgetData.ClearDoneTasks();
+        Owner?.ShowNote(removed switch { 0 => "No ticked-off tasks to remove", 1 => "1 task removed", _ => $"{removed} tasks removed" });
+    }
+
+    private void OnNoteColorChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || NoteColorChoice.SelectedIndex < 0) return;
+        var color = WidgetData.NoteColors[NoteColorChoice.SelectedIndex];
+        Engine.UpdateSettings(s => s with { NoteColor = color });
+    }
+
+    private void OnCurrencyDefaultChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || CurrencyFromChoice.SelectedIndex < 0 || CurrencyToChoice.SelectedIndex < 0) return;
+        var from = BrowsePocket.Home.ExchangeRates.Currencies[CurrencyFromChoice.SelectedIndex].Code;
+        var to = BrowsePocket.Home.ExchangeRates.Currencies[CurrencyToChoice.SelectedIndex].Code;
+        Engine.UpdateSettings(s => s with { CurrencyFrom = from, CurrencyTo = to });
     }
 
     private void OnNewsSourceClicked(object sender, RoutedEventArgs e)
@@ -1089,6 +1143,16 @@ public sealed partial class SettingsPage : UserControl
             _loading = false;
             return;
         }
+        // A widget switched on here goes last on the home page, as it does from Add widget there.
+        var widget = (string)toggle.Tag == "dashboard" ? BrowsePocket.Home.Widgets.Privacy : (string)toggle.Tag;
+        if (BrowsePocket.Home.Widgets.Find(widget) != null)
+        {
+            Engine.UpdateSettings(s => on ? BrowsePocket.Home.Widgets.Add(s, widget) : BrowsePocket.Home.Widgets.WithOn(s, widget, false));
+            _loading = true;
+            try { FillNewTab(); }
+            finally { _loading = false; }
+            return;
+        }
         Engine.UpdateSettings(s => (string)toggle.Tag switch
         {
             "suggestions" => s with { SearchSuggestions = on },
@@ -1323,11 +1387,12 @@ public sealed partial class SettingsPage : UserControl
         var cookies = new CheckBox { Content = "Cookies and site data (signs you out of most sites)", IsChecked = true };
         var cache = new CheckBox { Content = "Cached images and files", IsChecked = true };
         var passwords = new CheckBox { Content = "Saved passwords (in BrowsePocket's profile)", IsChecked = false };
+        var forms = new CheckBox { Content = "Saved form entries (names, addresses and other things you typed)", IsChecked = false };
         var downloads = new CheckBox { Content = "Downloads list (files stay on your PC)", IsChecked = false };
         var dialog = new ContentDialog
         {
             Title = "Clear browsing data",
-            Content = new StackPanel { Spacing = 8, Width = 400, Children = { range, history, cookies, cache, passwords, downloads } },
+            Content = new StackPanel { Spacing = 8, Width = 400, Children = { range, history, cookies, cache, passwords, forms, downloads } },
             PrimaryButtonText = "Clear",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
@@ -1355,20 +1420,48 @@ public sealed partial class SettingsPage : UserControl
         if (cookies.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.AllSite;
         if (cache.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage;
         if (passwords.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.PasswordAutosave;
+        if (forms.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.GeneralAutofill;
         if (history.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.BrowsingHistory;
-        var profile = owner.IsPrivate ? null : Engine.NormalProfile;
-        if (kinds != 0 && profile != null)
+        // The note says only what was done: a private window leaves the normal profile's data alone.
+        if (owner.IsPrivate)
         {
-            try
-            {
-                if (span == null) await profile.ClearBrowsingDataAsync(kinds);
-                else await profile.ClearBrowsingDataAsync(kinds, DateTime.Now - span.Value, DateTime.Now.AddMinutes(1));
-            }
-            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or ArgumentException)
-            {
-                Engine.Log($"Clear browsing data failed: {e.Message}");
-            }
+            var left = (kinds & ~CoreWebView2BrowsingDataKinds.BrowsingHistory) != 0;
+            owner.ShowNote(left ? "To clear cookies, cache, passwords or form entries, use a normal window." : "Browsing data cleared");
+            return;
         }
-        owner.ShowNote("Browsing data cleared");
+        var done = kinds == 0 || await ClearEngineDataAsync(owner, kinds, span);
+        owner.ShowNote(done ? "Browsing data cleared" : "Some data couldn't be cleared. Try again.");
+    }
+
+    /// <summary>
+    /// Clears the web engine's data for the normal profile. The profile is reached through a hidden blank view made for
+    /// the job, because there may be no page open to reach it through (a window that has only shown new tabs).
+    /// </summary>
+    private static async Task<bool> ClearEngineDataAsync(BrowserWindow owner, CoreWebView2BrowsingDataKinds kinds, TimeSpan? span)
+    {
+        var view = new WebView2 { Visibility = Visibility.Collapsed };
+        try
+        {
+            var environment = await Engine.Environment;
+            owner.ContentHost.Children.Insert(0, view);
+            var options = environment.CreateCoreWebView2ControllerOptions();
+            options.IsInPrivateModeEnabled = false;
+            options.ProfileName = "Default";
+            await view.EnsureCoreWebView2Async(environment, options);
+            var profile = view.CoreWebView2.Profile;
+            if (span == null) await profile.ClearBrowsingDataAsync(kinds);
+            else await profile.ClearBrowsingDataAsync(kinds, DateTime.Now - span.Value, DateTime.Now.AddMinutes(1));
+            return true;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
+        {
+            Engine.Log($"Clear browsing data failed: {e.Message}");
+            return false;
+        }
+        finally
+        {
+            owner.ContentHost.Children.Remove(view);
+            view.Close();
+        }
     }
 }

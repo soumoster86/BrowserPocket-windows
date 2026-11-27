@@ -103,6 +103,37 @@ public sealed record Settings
     /// <summary>The https feed addresses to read; empty means the default (BBC News · World).</summary>
     public string[] NewsFeeds { get; init; } = [];
 
+    /// <summary>The home page's widgets in the order they show (ids from <c>Widgets</c>); empty for the default order.</summary>
+    public string[] WidgetOrder { get; init; } = [];
+
+    /// <summary>Show the currency converter on the home page (off until added: it asks Frankfurter for the ECB's rates).</summary>
+    public bool ShowCurrency { get; init; }
+
+    /// <summary>The currencies the converter starts with: ISO codes, or empty to follow the PC's region.</summary>
+    public string CurrencyFrom { get; init; } = "";
+    public string CurrencyTo { get; init; } = "";
+
+    /// <summary>Show this month's calendar on the home page.</summary>
+    public bool ShowCalendar { get; init; }
+
+    /// <summary>The calendar's first day of the week: AUTO (the PC's region), MONDAY or SUNDAY.</summary>
+    public string CalendarWeekStart { get; init; } = "AUTO";
+
+    /// <summary>Show a sticky note on the home page.</summary>
+    public bool ShowNotes { get; init; }
+
+    /// <summary>The sticky note's colour: YELLOW, GREEN, BLUE or PINK.</summary>
+    public string NoteColor { get; init; } = "YELLOW";
+
+    /// <summary>Show a tip of the day on the home page.</summary>
+    public bool ShowTip { get; init; }
+
+    /// <summary>Show the task list on the home page.</summary>
+    public bool ShowTasks { get; init; }
+
+    /// <summary>Keep ticked-off tasks in the list (struck through) instead of hiding them.</summary>
+    public bool ShowDoneTasks { get; init; } = true;
+
     /// <summary>Warn before opening an address made to look like a well-known site (Windows only).</summary>
     public bool LookalikeWarnings { get; init; } = true;
     /// <summary>Strip tracking parameters (utm_*, fbclid, gclid…) from web addresses (Windows only).</summary>

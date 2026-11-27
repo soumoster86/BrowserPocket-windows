@@ -41,6 +41,8 @@ public sealed class NewTabFeeds
         public string NewsKey { get; set; } = "";
         public List<NewsItem> News { get; set; } = [];
         public DateTimeOffset NewsAt { get; set; }
+        public string RatesJson { get; set; } = "";
+        public DateTimeOffset RatesAt { get; set; }
     }
 
     private readonly string _cachePath = Path.Combine(Engine.DataDirectory, "cache", "newtab.json");
@@ -53,6 +55,13 @@ public sealed class NewTabFeeds
     public IReadOnlyList<NewsItem> News { get; private set; } = [];
     public string? WeatherProblem { get; private set; }
     public string? NewsProblem { get; private set; }
+
+    /// <summary>The ECB's latest rates for the currency converter, and what went wrong fetching them.</summary>
+    public BrowsePocket.Home.ExchangeRates? Rates { get; private set; }
+    public string? RatesProblem { get; private set; }
+
+    /// <summary>The ECB publishes once each working day, so rates are asked for at most every 6 hours.</summary>
+    public static readonly TimeSpan RatesMaxAge = TimeSpan.FromHours(6);
     public bool Loading { get; private set; }
 
     /// <summary>Raised on the UI thread when something new is ready to show.</summary>
@@ -82,6 +91,7 @@ public sealed class NewTabFeeds
             WeatherUnitsKey = _cache.WeatherKey;
         }
         if (s.ShowNews && _cache.NewsKey == NewsKey(s)) News = _cache.News;
+        if (s.ShowCurrency) Rates = BrowsePocket.Home.ExchangeRates.Parse(_cache.RatesJson);
     }
 
     private void SaveCache()
@@ -126,13 +136,15 @@ public sealed class NewTabFeeds
         var s = Engine.Settings;
         var needWeather = s.ShowWeather && s.WeatherPlace != null && (force || _cache.WeatherKey != WeatherKey(s) || DateTimeOffset.UtcNow - _cache.WeatherAt > MaxAge);
         var needNews = s.ShowNews && (force || _cache.NewsKey != NewsKey(s) || DateTimeOffset.UtcNow - _cache.NewsAt > MaxAge);
-        if (!needWeather && !needNews) return;
+        var needRates = s.ShowCurrency && (Rates == null || DateTimeOffset.UtcNow - _cache.RatesAt > RatesMaxAge);
+        if (!needWeather && !needNews && !needRates) return;
         _busy = true;
         Loading = true;
         Changed?.Invoke();
         try
         {
-            await Task.WhenAll(needWeather ? LoadWeatherAsync(s) : Task.CompletedTask, needNews ? LoadNewsAsync(s) : Task.CompletedTask);
+            await Task.WhenAll(needWeather ? LoadWeatherAsync(s) : Task.CompletedTask, needNews ? LoadNewsAsync(s) : Task.CompletedTask,
+                needRates ? LoadRatesAsync() : Task.CompletedTask);
             SaveCache();
         }
         finally
@@ -159,6 +171,23 @@ public sealed class NewTabFeeds
         {
             Engine.Log($"Weather not loaded: {e.GetType().Name}: {e.Message}");
             WeatherProblem = Weather == null ? "Couldn't load the weather. Check your connection." : "Couldn't refresh the weather; showing the last forecast.";
+        }
+    }
+
+    private async Task LoadRatesAsync()
+    {
+        try
+        {
+            var json = await GetTextAsync(BrowsePocket.Home.ExchangeRates.Url);
+            Rates = BrowsePocket.Home.ExchangeRates.Parse(json) ?? throw new InvalidDataException("not exchange rates");
+            RatesProblem = null;
+            _cache.RatesJson = json;
+            _cache.RatesAt = DateTimeOffset.UtcNow;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidDataException or IOException)
+        {
+            Engine.Log($"Exchange rates not loaded: {e.GetType().Name}: {e.Message}");
+            RatesProblem = Rates == null ? "Couldn't load exchange rates. Check your connection." : "Couldn't refresh the rates; showing the last ones.";
         }
     }
 

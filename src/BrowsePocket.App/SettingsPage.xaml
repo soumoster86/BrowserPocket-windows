@@ -149,9 +149,40 @@
                     <Button Grid.Column="1" Content="Save" Click="OnSaveHomePage" />
                 </Grid>
                 <TextBlock x:Name="HomePageMessage" Style="{StaticResource Hint}" Visibility="Collapsed" />
-                <ToggleSwitch x:Name="DashboardToggle" Header="Show the privacy dashboard" Toggled="OnToggle" Tag="dashboard" Margin="0,8,0,0" />
+            </StackPanel>
+
+            <!-- Widgets on the home page: each can be switched on here or with Add widget on the page itself. -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="Home page widgets" Style="{StaticResource CardTitle}" />
+                <TextBlock Text="Cards on the home page. Add them here or with the Add widget button on the home page, and move or remove them from each card's More options menu. Private windows don't show widgets." Style="{StaticResource Hint}" />
+                <ToggleSwitch x:Name="DashboardToggle" Header="Privacy" Toggled="OnToggle" Tag="dashboard" />
                 <TextBlock Text="Ads and trackers blocked, the sites that tried most, and which protections are on. Counted only on this PC." Style="{StaticResource Hint}" />
-                <ToggleSwitch x:Name="WeatherToggle" Header="Show the weather" Toggled="OnToggle" Tag="weather" />
+                <ToggleSwitch x:Name="CalendarToggle" Header="Calendar" Toggled="OnToggle" Tag="calendar" Margin="0,8,0,0" />
+                <RadioButtons x:Name="WeekStartChoice" Header="Weeks start on" MaxColumns="3" SelectionChanged="OnWeekStartChanged">
+                    <x:String>As in Windows</x:String>
+                    <x:String>Monday</x:String>
+                    <x:String>Sunday</x:String>
+                </RadioButtons>
+                <ToggleSwitch x:Name="TasksToggle" Header="Tasks" Toggled="OnToggle" Tag="tasks" Margin="0,8,0,0" />
+                <CheckBox x:Name="DoneTasksBox" Content="Keep ticked-off tasks in the list" Click="OnDoneTasksClicked" />
+                <Button x:Name="ClearDoneTasksButton" Content="Remove ticked-off tasks" Click="OnClearDoneTasks" />
+                <ToggleSwitch x:Name="NotesToggle" Header="Sticky note" Toggled="OnToggle" Tag="notes" Margin="0,8,0,0" />
+                <RadioButtons x:Name="NoteColorChoice" Header="Colour" MaxColumns="4" SelectionChanged="OnNoteColorChanged">
+                    <x:String>Yellow</x:String>
+                    <x:String>Green</x:String>
+                    <x:String>Blue</x:String>
+                    <x:String>Pink</x:String>
+                </RadioButtons>
+                <TextBlock Text="Your tasks and note are kept on this PC only, and aren't part of a backup." Style="{StaticResource Hint}" />
+                <ToggleSwitch x:Name="CurrencyToggle" Header="Currency converter" Toggled="OnToggle" Tag="currency" Margin="0,8,0,0" />
+                <StackPanel x:Name="CurrencyDefaults" Orientation="Horizontal" Spacing="8">
+                    <ComboBox x:Name="CurrencyFromChoice" Header="Convert from" MinWidth="200" SelectionChanged="OnCurrencyDefaultChanged" />
+                    <ComboBox x:Name="CurrencyToChoice" Header="To" MinWidth="200" SelectionChanged="OnCurrencyDefaultChanged" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="The European Central Bank's daily reference rates, from Frankfurter (frankfurter.dev), from this PC: at most every 6 hours and only while the converter is on. The request names no currency or amount: the sums are done on this PC. Rates are for information, not for trading." />
+                <ToggleSwitch x:Name="TipToggle" Header="Tip of the day" Toggled="OnToggle" Tag="tip" Margin="0,8,0,0" />
+                <ToggleSwitch x:Name="WeatherToggle" Header="Weather" Toggled="OnToggle" Tag="weather" Margin="0,8,0,0" />
                 <StackPanel x:Name="WeatherOptions" Spacing="8" Visibility="Collapsed">
                     <TextBlock x:Name="WeatherPlaceLabel" />
                     <Grid ColumnSpacing="8">
@@ -171,7 +202,7 @@
                 </StackPanel>
                 <TextBlock Style="{StaticResource Hint}"
                            Text="The forecast comes from Open-Meteo.com, from this PC. Only the place you pick goes with the request: never your location, your address or what you browse." />
-                <ToggleSwitch x:Name="NewsToggle" Header="Show news headlines" Toggled="OnToggle" Tag="news" Margin="0,8,0,0" />
+                <ToggleSwitch x:Name="NewsToggle" Header="News" Toggled="OnToggle" Tag="news" Margin="0,8,0,0" />
                 <StackPanel x:Name="NewsOptions" Spacing="6" Visibility="Collapsed">
                     <TextBlock Text="Sources" />
                     <StackPanel x:Name="NewsSourceList" Spacing="0" />

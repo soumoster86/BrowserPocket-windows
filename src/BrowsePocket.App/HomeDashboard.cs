@@ -45,7 +45,7 @@ public sealed partial class BrowserWindow
         ToolTipService.SetToolTip(PrivacyFoot,
             $"Data not downloaded is an estimate of {PrivacyStats.EstimatedBytesPerRequest / 1024} KB for each blocked request. "
             + "The counts stay on this PC and never include private windows. Clearing history removes the site and tracker names; the totals stay.");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PrivacyCard,
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PrivacyNumbers,
             $"Privacy: {summary.Blocked:N0} ads and trackers blocked in the last {days} days");
     }
 
@@ -163,7 +163,7 @@ public sealed partial class BrowserWindow
 
     private void OnPrivacyPeriodChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (PrivacyCard != null && PrivacyCard.Visibility == Visibility.Visible) RenderPrivacy();
+        if (PrivacyCard != null && ShowsPrivacy) RenderPrivacy();
     }
 
     private void OnPrivacySettings(object sender, RoutedEventArgs e) => OpenPrivacySettings();
@@ -172,73 +172,6 @@ public sealed partial class BrowserWindow
     {
         OpenInternal(InternalPage.Settings);
         SettingsView.Reveal("Privacy and security");
-    }
-
-    // ---- Layout: weather and privacy side by side ------------------------------------------------
-
-    /// <summary>The page width from which weather and privacy share a row; below it they stack.</summary>
-    private const double SideBySideWidth = 720;
-
-    /// <summary>The weather card is beside the privacy card: it lists the coming days down the card.</summary>
-    private bool _weatherTall;
-
-    /// <summary>The privacy card is narrow (beside the weather, or on a narrow page): numbers over the chart, lists stacked.</summary>
-    private bool _privacyCompact;
-
-    /// <summary>
-    /// Puts the weather and the privacy cards side by side when both show and the page is wide enough, otherwise one
-    /// above the other at full width; then arranges each card for the room it has. True when the privacy card changed
-    /// between its wide and compact layout (it then needs drawing again).
-    /// </summary>
-    private bool LayoutHomeWidgets()
-    {
-        var width = NewTabColumn.Width;
-        var weather = WeatherCard.Visibility == Visibility.Visible;
-        var privacy = PrivacyCard.Visibility == Visibility.Visible;
-        var side = weather && privacy && width >= SideBySideWidth;
-
-        WidgetRow.Visibility = weather || privacy ? Visibility.Visible : Visibility.Collapsed;
-        WidgetRow.ColumnDefinitions[1].Width = side ? new GridLength(1.25, GridUnitType.Star) : new GridLength(0);
-        WidgetRow.ColumnSpacing = side ? 16 : 0;
-        WidgetRow.RowSpacing = weather && privacy && !side ? 16 : 0;
-        Place(WeatherCard, row: 0, column: 0, span: side ? 1 : 2);
-        // The privacy card is the taller one: the weather keeps its own height rather than stretching into an empty block.
-        WeatherCard.VerticalAlignment = VerticalAlignment.Top;
-        Place(PrivacyCard, row: side || !weather ? 0 : 1, column: side ? 1 : 0, span: side ? 1 : 2);
-
-        // Weather: beside privacy, or on a page too narrow for a row of days, the coming days are a list under "now";
-        // otherwise a row to its right.
-        var tall = side || width < SideBySideWidth;
-        Place(WeatherDays, row: tall ? 1 : 0, column: tall ? 0 : 1, span: tall ? 2 : 1);
-        WeatherDays.HorizontalAlignment = tall ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
-        WeatherDays.Margin = tall ? new Thickness(0, 8, 0, 0) : new Thickness(0);
-        if (tall != _weatherTall)
-        {
-            _weatherTall = tall;
-            if (weather) RenderWeather(Engine.Settings, Engine.Feeds);
-        }
-
-        var compact = side || width < 600;
-        var changed = compact != _privacyCompact;
-        _privacyCompact = compact;
-        // Numbers: two side by side with the week under them, or all three in a row.
-        PrivacyNumbers.ColumnDefinitions[2].Width = compact ? new GridLength(0) : new GridLength(1.3, GridUnitType.Star);
-        PrivacyNumbers.ColumnSpacing = 20;
-        Place(PrivacyWeekPanel, row: compact ? 1 : 0, column: compact ? 0 : 2, span: compact ? 2 : 1);
-        // Lists: one above the other, or side by side.
-        PrivacyLists.ColumnDefinitions[1].Width = compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        PrivacyLists.ColumnSpacing = compact ? 0 : 20;
-        Place(PrivacySitesPanel, row: 0, column: 1, span: 1);
-        // Short card: when narrow, only the trackers list; the sites list returns when there's room beside it.
-        PrivacySitesPanel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        return changed;
-    }
-
-    private static void Place(FrameworkElement element, int row, int column, int span)
-    {
-        Grid.SetRow(element, row);
-        Grid.SetColumn(element, column);
-        Grid.SetColumnSpan(element, span);
     }
 
     // ---- Theme backdrop and tinted chrome ----------------------------------------------------------

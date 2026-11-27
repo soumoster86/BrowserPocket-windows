@@ -1,6 +1,7 @@
 using BrowsePocket.Data;
 using BrowsePocket.Browser;
 using BrowsePocket.Feeds;
+using BrowsePocket.Home;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -26,12 +27,9 @@ public sealed partial class BrowserWindow
         };
     }
 
-    /// <summary>Shows or hides the cards for the settings, draws what is known, and asks for anything out of date.</summary>
+    /// <summary>Lays out the widgets for the settings, draws what is known, and asks for anything out of date.</summary>
     private void RefreshFeedsView()
     {
-        var s = Engine.Settings;
-        var weather = !IsPrivate && s.ShowWeather && s.WeatherPlace != null;
-        var news = !IsPrivate && s.ShowNews;
         if (!_feedsSubscribed)
         {
             _feedsSubscribed = true;
@@ -39,23 +37,18 @@ public sealed partial class BrowserWindow
             Closed += (_, _) => Engine.Feeds.Changed -= RenderFeeds;
         }
         RenderBackdrop();
-        WeatherCard.Visibility = weather ? Visibility.Visible : Visibility.Collapsed;
-        PrivacyCard.Visibility = ShowsPrivacy ? Visibility.Visible : Visibility.Collapsed;
-        NewsSection.Visibility = news ? Visibility.Visible : Visibility.Collapsed;
-        LayoutHomeWidgets();
-        RenderPrivacy();
-        if (!weather && !news) return;
-        Engine.Feeds.LoadFromCache();
-        RenderFeeds();
-        _ = Engine.Feeds.RefreshAsync(force: false);
+        var feeds = Shows(Widgets.Weather) || Shows(Widgets.News) || Shows(Widgets.Currency);
+        if (feeds) Engine.Feeds.LoadFromCache();
+        RenderWidgets(contents: true);
+        if (feeds) _ = Engine.Feeds.RefreshAsync(force: false);
     }
 
+    /// <summary>Draws the widgets that show what the feeds brought.</summary>
     private void RenderFeeds()
     {
-        var s = Engine.Settings;
-        var feeds = Engine.Feeds;
-        if (WeatherCard.Visibility == Visibility.Visible) RenderWeather(s, feeds);
-        if (NewsSection.Visibility == Visibility.Visible) RenderNews(feeds);
+        if (Shows(Widgets.Weather)) RenderWeather(Engine.Settings, Engine.Feeds);
+        if (Shows(Widgets.News)) RenderNews(Engine.Feeds);
+        if (Shows(Widgets.Currency)) RenderCurrency();
     }
 
     private void RenderWeather(Settings s, NewTabFeeds feeds)
@@ -119,79 +112,87 @@ public sealed partial class BrowserWindow
         }
     }
 
-    private int _newsColumns;
+    private int _newsPage;
 
-    private static int NewsColumnsFor(double width) => width >= 640 ? 2 : 1;
+    /// <summary>Headline cards side by side: three on a wide page, two on a narrower one, one on a narrow one.</summary>
+    private static int NewsColumnsFor(double width) => width >= 720 ? 3 : width >= 460 ? 2 : 1;
 
-    /// <summary>Headline cards in a grid: one or two columns by width, the first story featured across the top.</summary>
+    /// <summary>Headlines as a page of cards of the same size, with buttons in the card's title row for the others.</summary>
     private void RenderNews(NewTabFeeds feeds)
     {
-        var columns = _newsColumns = NewsColumnsFor(NewTabColumn.Width);
+        var columns = NewsColumnsFor(NewTabColumn.Width);
+        var perPage = columns == 1 ? 4 : columns * 2;
+        var pages = Math.Max(1, (feeds.News.Count + perPage - 1) / perPage);
+        _newsPage = Math.Clamp(_newsPage, 0, pages - 1);
         NewsList.Children.Clear();
         NewsList.ColumnDefinitions.Clear();
         NewsList.RowDefinitions.Clear();
         for (var c = 0; c < columns; c++) NewsList.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var now = DateTimeOffset.UtcNow;
         var index = 0;
-        foreach (var item in feeds.News)
+        foreach (var item in feeds.News.Skip(_newsPage * perPage).Take(perPage))
         {
-            var featured = index == 0;
             var title = new TextBlock
             {
-                Text = item.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = featured ? 4 : 3,
-                TextTrimming = TextTrimming.CharacterEllipsis, FontSize = featured ? 22 : 15,
+                Text = item.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 3,
+                TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 14,
             };
             var ago = NewsMerge.Ago(item.Published, now);
             var source = new TextBlock { Text = item.Source.ToUpperInvariant(), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 60, Foreground = ThemeBrush("PocketPrimary"), TextTrimming = TextTrimming.CharacterEllipsis };
-            var meta = new TextBlock { Text = ago, FontSize = 12, Foreground = ThemeBrush("PocketMuted") };
-            var content = new StackPanel { Spacing = featured ? 8 : 6, VerticalAlignment = VerticalAlignment.Top };
+            var content = new Grid { RowSpacing = 6 };
+            content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            content.RowDefinitions.Add(new RowDefinition());
+            content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             content.Children.Add(source);
+            Grid.SetRow(title, 1);
             content.Children.Add(title);
-            if (ago.Length > 0) content.Children.Add(meta);
+            if (ago.Length > 0)
+            {
+                var meta = new TextBlock { Text = ago, FontSize = 12, Foreground = ThemeBrush("PocketMuted") };
+                Grid.SetRow(meta, 2);
+                content.Children.Add(meta);
+            }
             var button = new Button
             {
-                Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Top,
-                Padding = featured ? new Thickness(22, 18, 22, 18) : new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(featured ? 24 : 20),
-                Background = featured ? ThemeBrush("PocketContainer") : ThemeBrush("PocketSurface"),
-                BorderBrush = ThemeBrush("PocketOutline"), BorderThickness = new Thickness(featured ? 0 : 1), Tag = item.Url,
+                Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Height = 132,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
+                Padding = new Thickness(14, 12, 14, 12), CornerRadius = new CornerRadius(18),
+                Background = ThemeBrush("PocketBackground"), BorderBrush = ThemeBrush("PocketOutline"), BorderThickness = new Thickness(1), Tag = item.Url,
             };
-            if (featured) content.Children.OfType<TextBlock>().ToList().ForEach(t => { if (t != source) t.Foreground = ThemeBrush("PocketOnContainer"); });
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{item.Title}, {item.Source}");
-            ToolTipService.SetToolTip(button, Urls.Short(item.Url));
+            ToolTipService.SetToolTip(button, $"{item.Title}\n{Urls.Short(item.Url)}");
             var url = item.Url;
             button.Click += (_, _) => OpenUrl(url, newTab: IsCtrlDown());
-
-            int row, column, span;
-            if (featured)
-            {
-                (row, column, span) = (0, 0, columns);
-            }
-            else
-            {
-                var slot = index - 1;
-                (row, column, span) = (1 + slot / columns, slot % columns, 1);
-            }
+            var row = index / columns;
             while (NewsList.RowDefinitions.Count <= row) NewsList.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(button, row);
-            Grid.SetColumn(button, column);
-            Grid.SetColumnSpan(button, span);
+            Grid.SetColumn(button, index % columns);
             NewsList.Children.Add(button);
             index++;
         }
+        NewsPageText.Text = pages > 1 ? $"{_newsPage + 1} of {pages}" : "";
+        NewsPrevious.Visibility = NewsNext.Visibility = pages > 1 ? Visibility.Visible : Visibility.Collapsed;
+        NewsPrevious.IsEnabled = _newsPage > 0;
+        NewsNext.IsEnabled = _newsPage < pages - 1;
         NewsNote.Text = feeds.NewsProblem ?? (feeds.News.Count == 0 && feeds.Loading ? "Loading headlines…" : "");
         NewsNote.Visibility = NewsNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         NewsRefresh.IsEnabled = !feeds.Loading;
+    }
+
+    private void OnNewsPage(object sender, RoutedEventArgs e)
+    {
+        _newsPage += int.Parse((string)((Button)sender).Tag, System.Globalization.CultureInfo.InvariantCulture);
+        RenderNews(Engine.Feeds);
+        // The button pressed may be switched off now (first or last page): keep the focus in the row.
+        if (sender is Button { IsEnabled: false }) (ReferenceEquals(sender, NewsNext) ? NewsPrevious : NewsNext).Focus(FocusState.Programmatic);
     }
 
     /// <summary>The new-tab column is up to 840 wide and shrinks with the page (a half-width side of a split view is narrower).</summary>
     private void OnNewTabPageSizeChanged(object sender, SizeChangedEventArgs e)
     {
         NewTabColumn.Width = Math.Max(240, Math.Min(840, e.NewSize.Width - 48));
-        // Weather and privacy share a row only when there's room; the privacy card is redrawn when its layout changes.
-        if (LayoutHomeWidgets() && PrivacyCard.Visibility == Visibility.Visible) RenderPrivacy();
-        // The headlines are one column when narrow and two when wide: lay them out again if that changed.
-        if (NewsSection.Visibility == Visibility.Visible && NewsColumnsFor(NewTabColumn.Width) != _newsColumns) RenderNews(Engine.Feeds);
+        // Widgets go two to a row only when there's room; they are laid out and drawn again when that changes.
+        RenderWidgets(contents: false);
     }
 
     private void OnRefreshFeeds(object sender, RoutedEventArgs e) => _ = Engine.Feeds.RefreshAsync(force: true);
