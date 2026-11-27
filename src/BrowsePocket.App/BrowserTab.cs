@@ -48,6 +48,7 @@ public sealed class BrowserTab
     private string? _initialUrl;
     private string? _appNavigation;
     private bool _typed;
+    private string? _lastVisit;
     private bool _downloadStarted;
 
     /// <summary>Hosts the user chose to open over plain http this session, after HTTPS-only mode could not reach them securely.</summary>
@@ -375,11 +376,13 @@ public sealed class BrowserTab
         core.NavigationStarting += OnNavigationStarting;
         core.ContentLoading += (_, _) =>
             _editedDocument = _captureRequested = _waitingForRenderer = Unresponsive = false;
-        core.SourceChanged += (_, _) =>
+        core.SourceChanged += (sender, e) =>
         {
             if (Page != InternalPage.None || _atHome) return;
             Url = core.Source;
             Notify();
+            // No new document means no NavigationCompleted, so the visit is recorded from here.
+            if (!e.IsNewDocument) _ = RecordInPageVisitAsync(core);
         };
         core.DocumentTitleChanged += (_, _) => SetTitle(core.DocumentTitle);
         core.IsDocumentPlayingAudioChanged += (_, _) => RefreshHeader();
@@ -790,7 +793,22 @@ public sealed class BrowserTab
         if (IsPrivate || !Urls.IsWeb(url)) return;
         var typed = _typed;
         _typed = false;
+        _lastVisit = url;
         _ = Engine.Background(() => Engine.Data.History.Record(url, title, typed));
+    }
+
+    /// <summary>
+    /// A page changed its address without loading a new document (as single-page sites do, and links within a page):
+    /// that is a visit too. It is recorded once the address has stayed for a moment, so the title has had time to
+    /// follow, and a page that rewrites its address continuously (a map being dragged) doesn't fill the history.
+    /// </summary>
+    private async Task RecordInPageVisitAsync(CoreWebView2 core)
+    {
+        var url = core.Source;
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        // Gone elsewhere meanwhile, or still loading (recorded when the load finishes), or already recorded.
+        if (Core != core || core.Source != url || Loading || url == _lastVisit) return;
+        RecordVisit(url, core.DocumentTitle);
     }
 
     private void OnNavigationStarting(CoreWebView2 core, CoreWebView2NavigationStartingEventArgs e)

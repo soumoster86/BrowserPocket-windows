@@ -99,7 +99,8 @@ Built and checked in the running app:
 - Closing the selected tab selects the tab to its left (the new first tab when the first one closes, and the left
   neighbour when the last one does). It used to select the one on the right.
 - Omnibox with suggestions from open tabs, bookmarks and history (search-engine suggestions opt-in), search words on results pages.
-- History (recorded on each visit, grouped by day, search, delete, clear by time range), bookmarks (star, Ctrl+D, folders, edit, move, delete, HTML import and export), reading list.
+- History (recorded on each visit, including an address a page changes without loading again once it has stayed for a
+  second, grouped by day, search, delete, clear by time range), bookmarks (star, Ctrl+D, folders, edit, move, delete, HTML import and export), reading list.
 - Blocking with per-site switch, JavaScript and pop-ups per site, permission prompts (camera, microphone, location, notifications) with remembered answers, clearing one site's data.
 - Pop-ups only right after a real click or key press. WebView2 reports timer-driven pop-ups as user-initiated, so a page script reports trusted input instead.
 - Shortcuts work while a page has focus: a script forwards BrowsePocket's own keys, with a per-run secret, because WebView2 keeps keys from XAML accelerators.
