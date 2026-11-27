@@ -93,6 +93,7 @@ public sealed partial class AboutPage : UserControl
                      ("Microsoft Edge WebView2 (Chromium)", "Microsoft licence; Chromium: BSD", "https://developer.microsoft.com/microsoft-edge/webview2/"),
                      ("Windows App SDK and WinUI", "MIT", "https://github.com/microsoft/WindowsAppSDK"),
                      ("Readability.js (Mozilla)", "Apache 2.0", "https://github.com/mozilla/readability"),
+                     ("Public Suffix List (Mozilla)", "Mozilla Public License 2.0", "https://publicsuffix.org/"),
                      ("EasyList and EasyPrivacy", "GPLv3 / CC BY-SA 3.0", "https://easylist.to/"),
                      ("BouncyCastle", "MIT", "https://www.bouncycastle.org/"),
                      ("Microsoft.Data.Sqlite", "MIT", "https://github.com/dotnet/efcore"),

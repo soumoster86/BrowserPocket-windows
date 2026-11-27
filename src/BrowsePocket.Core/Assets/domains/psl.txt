@@ -1,3 +1,10 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Public Suffix List: https://publicsuffix.org/list/public_suffix_list.dat
+// This copy leaves out the comments of the published list.
+
 ac
 com.ac
 edu.ac
