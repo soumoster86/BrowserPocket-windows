@@ -257,6 +257,26 @@
                 <TextBlock Text="The web engine reads this when BrowsePocket starts, so a change takes effect after a restart. Weather, news, filter-list updates and AI use it too (with a script, they use Windows' proxy settings)." Style="{StaticResource Hint}" />
             </StackPanel>
 
+            <!-- Secure DNS: DNS over HTTPS in the web engine, read when BrowsePocket starts. -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="Secure DNS" Style="{StaticResource CardTitle}" />
+                <TextBlock x:Name="DnsStatus" TextWrapping="Wrap" />
+                <RadioButtons x:Name="DnsChoice" Header="Look up site addresses with" SelectionChanged="OnDnsChoiceChanged">
+                    <x:String>Windows' DNS (default)</x:String>
+                    <x:String>Cloudflare, encrypted</x:String>
+                    <x:String>Google, encrypted</x:String>
+                    <x:String>Quad9, encrypted</x:String>
+                    <x:String>Another DNS-over-HTTPS service</x:String>
+                </RadioButtons>
+                <TextBox x:Name="DnsCustom" Header="Service address" PlaceholderText="https://dns.example.com/dns-query" Visibility="Collapsed" AutomationProperties.Name="Secure DNS service address" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="DnsSave" Content="Save secure DNS" Click="OnSaveDns" Style="{StaticResource AccentButtonStyle}" />
+                    <Button x:Name="DnsRestartButton" Content="Restart BrowsePocket now" Click="OnRestartForDns" Visibility="Collapsed" />
+                </StackPanel>
+                <TextBlock x:Name="DnsMessage" Style="{StaticResource Hint}" Visibility="Collapsed" />
+                <TextBlock Text="Encrypts the lookups that turn a site's name into its address, so your network can't read or change them; the service you choose sees them instead. Pages don't load if it can't be reached, as on some company, school and hotel networks: switch back to Windows' DNS there. A change takes effect after a restart. Weather, news, filter-list updates and AI still use Windows' DNS, and behind a proxy server the proxy does the lookups." Style="{StaticResource Hint}" />
+            </StackPanel>
+
             <!-- App lock (FR-37) -->
             <StackPanel Style="{StaticResource Card}">
                 <TextBlock Text="App lock" Style="{StaticResource CardTitle}" />
@@ -314,6 +334,9 @@
                 <TextBlock Text="Performance" Style="{StaticResource CardTitle}" />
                 <ToggleSwitch x:Name="FreeMemoryToggle" Header="Free memory from tabs I haven't used for a long time" Toggled="OnToggle" Tag="freememory" />
                 <TextBlock Text="A tab you haven't looked at is first paused in place (it comes back instantly, without reloading). Only after about half an hour, or a quarter of an hour when Windows is short of memory, is it put away completely, and it reloads when you return. A tab playing sound, loading or downloading is never touched. Off keeps every tab as it is, which can use a lot of memory." Style="{StaticResource Hint}" />
+                <ToggleSwitch x:Name="SavePowerToggle" Header="Save power on battery" Toggled="OnToggle" Tag="savepower" />
+                <TextBlock Text="While the PC runs on battery, or Windows' energy saver is on, a tab you haven't looked at is paused after 1 minute instead of 5, so its page stops running. A paused page can't show notifications until you return to it; use the site's shield to keep one active." Style="{StaticResource Hint}" />
+                <TextBlock x:Name="PowerNow" Style="{StaticResource Hint}" />
             </StackPanel>
 
             <!-- Downloads -->

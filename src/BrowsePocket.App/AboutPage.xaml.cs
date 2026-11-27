@@ -70,6 +70,7 @@ public sealed partial class AboutPage : UserControl
             (s.ShowNews, "The news sites you picked: their headlines, at most every 30 minutes, only when news is on."),
             (Engine.Ai.HasKey, "OpenAI: only the text of an AI action you choose, with your own key."),
             (s.SafeBrowsing, "Microsoft SmartScreen: addresses and downloads it checks for threats."),
+            (Engine.StartedSecureDns.Address() != null && Engine.SecureDnsProblem == null, "Your secure DNS service: the names of the sites you open, to look up their addresses, when Secure DNS is on."),
             (true, "Microsoft: updates to the WebView2 engine, and Windows' diagnostic data setting."),
         ], offWord: "off");
         ProxyLine.Text = "Proxy: " + Engine.StartedProxy.Describe() + ".";
@@ -82,7 +83,7 @@ public sealed partial class AboutPage : UserControl
             ("Ctrl+Shift+T", "Reopen a closed tab"), ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab"), ("Ctrl+L, Alt+D, F6", "Go to the address bar"),
             ("Alt+Left / Alt+Right", "Back / forward"), ("Alt+Home", "Home"), ("F5, Ctrl+R", "Reload"), ("Ctrl+F", "Find on page"),
             ("Ctrl+D", "Bookmark this page"), ("Ctrl+Shift+B", "Show or hide the bookmarks bar"), ("Ctrl+H", "History"),
-            ("Ctrl+Shift+O", "Bookmarks"), ("Ctrl+J", "Downloads"), ("Ctrl+Shift+E", "Split view"), ("F9", "Reader view"), ("Ctrl+Shift+U", "Read aloud"),
+            ("Ctrl+Shift+O", "Bookmarks"), ("Ctrl+J", "Downloads"), ("Ctrl+Shift+E", "Split view"), ("F9", "Reader view"), ("Ctrl+Shift+U", "Read aloud"), ("Ctrl+Shift+S", "Screenshot"),
             ("Ctrl+P", "Print"), ("Ctrl+Plus / Ctrl+Minus / Ctrl+0", "Zoom in / out / reset"), ("F11", "Full screen"),
             ("Ctrl+Shift+Delete", "Clear browsing data"), ("Ctrl+,", "Settings"),
         ]);

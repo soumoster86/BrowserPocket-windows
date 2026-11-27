@@ -1309,6 +1309,39 @@ public sealed class BrowserTab
         }
     }
 
+    // ---- Screenshots -----------------------------------------------------------------------
+
+    /// <summary>True while the tab shows a web page itself: not an error page, a warning, or Reader view.</summary>
+    public bool CanScreenshot => Core != null && Page == InternalPage.None && !IsBlank && !ReaderOpen && !Crashed && !Unresponsive
+        && Error == null && InsecureFallbackUrl == null && Imitation == null;
+
+    /// <summary>The part of the page on screen, as a PNG.</summary>
+    public async Task<byte[]> CaptureVisibleAsync()
+    {
+        var core = Core ?? throw new InvalidOperationException("No page to capture.");
+        using var stream = new MemoryStream();
+        using var target = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, target);
+        target.Seek(0);
+        await target.AsStreamForRead().CopyToAsync(stream);
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    /// The whole page, also what is scrolled out of sight, as a PNG (the engine's developer protocol draws it).
+    /// <c>Cut</c> says the page was longer than one picture can be. <paramref name="scale"/> is the display's.
+    /// </summary>
+    public async Task<(byte[] Png, bool Cut)> CaptureFullPageAsync(double scale)
+    {
+        var core = Core ?? throw new InvalidOperationException("No page to capture.");
+        using var metrics = JsonDocument.Parse(await core.CallDevToolsProtocolMethodAsync("Page.getLayoutMetrics", "{}"));
+        var content = metrics.RootElement.GetProperty("cssContentSize");
+        var (width, height, cut) = Screenshot.FullPageSize(content.GetProperty("width").GetDouble(), content.GetProperty("height").GetDouble(), scale);
+        var request = JsonSerializer.Serialize(new { format = "png", captureBeyondViewport = true, clip = new { x = 0, y = 0, width, height, scale = 1 } });
+        using var answer = JsonDocument.Parse(await core.CallDevToolsProtocolMethodAsync("Page.captureScreenshot", request));
+        return (Convert.FromBase64String(answer.RootElement.GetProperty("data").GetString() ?? ""), cut);
+    }
+
     /// <summary>The tab's group id in its window (null for none); BrowserWindow owns the groups themselves.</summary>
     public string? GroupId { get; set; }
 

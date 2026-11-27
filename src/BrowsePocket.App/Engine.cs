@@ -31,6 +31,9 @@ public static class Engine
 
     public static JsonStore<Session> Sessions { get; } = new(Path.Combine(DataDirectory, "session.json"));
 
+    /// <summary>Sets of tabs saved under a name (Menu › Saved sessions).</summary>
+    public static JsonStore<SavedSessionFile> SavedTabSets { get; } = new(Path.Combine(DataDirectory, "saved-sessions.json"));
+
     public static JsonStore<Settings> SettingsStore { get; } = new(Path.Combine(DataDirectory, "settings.json"));
 
     public static Settings Settings { get; private set; } = new();
@@ -75,6 +78,12 @@ public static class Engine
 
     /// <summary>The proxy the engine started with; a different saved one needs a restart.</summary>
     public static ProxySettings StartedProxy { get; private set; } = new();
+
+    /// <summary>The secure DNS choice this run's engine started with; a different saved one needs a restart.</summary>
+    public static SecureDnsSettings StartedSecureDns { get; private set; } = new();
+
+    /// <summary>Why the secure DNS choice couldn't be given to the engine, in words for Settings; null when it was.</summary>
+    public static string? SecureDnsProblem { get; private set; }
 
     private static NewTabFeeds? _feeds;
 
@@ -124,6 +133,7 @@ public static class Engine
         Settings = SettingsStore.Load();
         if (Settings.IntroSeen) ShowIntro = false;
         StartedProxy = Settings.Proxy.Normalized();
+        StartedSecureDns = (Settings.SecureDns ?? new SecureDnsSettings()).Normalized();
         StartedExtensions = Settings.ExtensionsEnabled;
         // BrowsePocket's own requests follow the proxy choice too; null keeps Windows' proxy settings.
         if (StartedProxy.CreateWebProxy() is { } proxy) HttpClient.DefaultProxy = proxy;
@@ -184,7 +194,9 @@ public static class Engine
             // The proxy (Settings › Proxy) is read by the engine at start; an empty list keeps Windows' proxy settings.
             AdditionalBrowserArguments = string.Join(' ', StartedProxy.EngineArguments()),
         };
-        var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(DataDirectory, "EBWebView"), options);
+        var userData = Path.Combine(DataDirectory, "EBWebView");
+        await ApplySecureDnsAsync(userData);
+        var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, userData, options);
         environment.BrowserProcessExited += (_, e) =>
         {
             if (e.BrowserProcessExitKind != CoreWebView2BrowserProcessExitKind.Failed) return;
@@ -198,6 +210,53 @@ public static class Engine
             _ = Task.Delay(TimeSpan.FromSeconds(8)).ContinueWith(_ => App.Current?.RunOnUi(() => MarkEngineUpdateReady("test")), TaskScheduler.Default);
 #endif
         return environment;
+    }
+
+    /// <summary>
+    /// Writes the secure DNS choice into the engine's state file before the engine starts. The engine of a run that has
+    /// only just ended may still be closing (after a restart), and would write the file back, so it is waited for.
+    /// </summary>
+    private static async Task ApplySecureDnsAsync(string userData)
+    {
+        var folder = Path.Combine(userData, "EBWebView");
+        var state = Path.Combine(folder, "Local State");
+        var address = StartedSecureDns.Address();
+        try
+        {
+            if (!EngineLocalState.NeedsChange(state, address)) return;
+            var running = Path.Combine(folder, "lockfile");
+            for (var i = 0; i < 25 && InUse(running); i++) await Task.Delay(200);
+            if (InUse(running))
+            {
+                SecureDnsProblem = "The web engine was still running, so the secure DNS choice isn't in use yet. Close BrowsePocket, wait a few seconds and open it again.";
+            }
+            else
+            {
+                EngineLocalState.Apply(state, address);
+                Log($"Secure DNS: {StartedSecureDns.Describe()}");
+                return;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException)
+        {
+            SecureDnsProblem = "The web engine's settings file couldn't be changed, so the secure DNS choice isn't in use.";
+        }
+        Log($"Secure DNS not applied: {SecureDnsProblem}");
+    }
+
+    /// <summary>True while another process holds the file open.</summary>
+    private static bool InUse(string path)
+    {
+        if (!File.Exists(path)) return false;
+        try
+        {
+            using var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return false;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return File.Exists(path);
+        }
     }
 
     /// <summary>The installed WebView2 Runtime's version, or null when it isn't installed.</summary>

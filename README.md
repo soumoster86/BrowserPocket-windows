@@ -176,6 +176,20 @@ Built and checked in the running app:
   a web page of your choice. Address bar at the top or the bottom of the window (Settings › Appearance).
 - Settings: a search box that keeps only the cards with matching words (labels, switches, choices, buttons), and every
   card folds from its title; folded cards are remembered. Expand all / Collapse all.
+- Screenshots (Menu › Take screenshot…, Ctrl+Shift+S): the page as it is on screen is held still over the page; drag
+  over it to keep a part, or take the whole page (cut at 16,384 pixels, the engine's limit); copy it or save a PNG. Not
+  on BrowsePocket's own pages, error pages or Reader view. The picture is kept in memory only unless saved.
+- Saved sessions (Menu › Saved sessions…): this window's web pages, or every window's, kept under a name
+  (`saved-sessions.json`, up to 50) with tab groups and pins, and opened later in new windows. They stay when history is
+  cleared, aren't in backups, and aren't offered in private windows.
+- Save power on battery (Settings › Performance, on by default): while the PC runs on battery or Windows' energy saver
+  is on, a hidden tab is paused after 1 minute instead of 5. Nothing is discarded sooner. Checked with
+  `BP_FAKE_BATTERY=1` on a plugged-in PC, not on real battery power.
+- Secure DNS (Settings › Secure DNS, off by default): the engine looks up addresses over HTTPS with Cloudflare, Google,
+  Quad9 or your own service, with no fallback, from the next start. WebView2 has no API for this and ignores the
+  command-line switches for it, so BrowsePocket sets `dns_over_https` in the engine's `Local State` file before the
+  engine starts (`EngineLocalState`, which keeps everything else in the file). That entry is not a documented
+  interface: check it again after a major engine update. BrowsePocket's own requests don't use it.
 - Proxy (Settings › Proxy): Windows' proxy settings (default), no proxy, a proxy server (http, https or socks5, with
   addresses to skip) or a PAC script. The engine takes it as start-up switches, so it needs a restart (offered); a
   setting with a problem falls back to Windows' proxy rather than cutting the browser off, and the fields can't carry

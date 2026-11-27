@@ -44,6 +44,17 @@ public static class TabLifecycle
     /// <summary>Above this share of physical memory in use, hidden tabs are discarded early.</summary>
     public const int HighMemoryLoadPercent = 90;
 
+    /// <summary>
+    /// Saving power (on battery, or Windows' energy saver on): a hidden tab is suspended after a minute, so its page
+    /// stops running. Nothing is discarded any sooner, since reloading a page costs power too.
+    /// </summary>
+    public static readonly TimeSpan PowerSaveSuspendAfter = TimeSpan.FromMinutes(1);
+
+    /// <summary>Whether to save power now, from what Windows reports (GetSystemPowerStatus).</summary>
+    /// <param name="acLine">0 on battery, 1 plugged in, 255 unknown.</param>
+    /// <param name="energySaver">1 while Windows' energy (battery) saver is on.</param>
+    public static bool ShouldSavePower(bool chosen, byte acLine, byte energySaver) => chosen && (acLine == 0 || energySaver == 1);
+
     private static bool IsIdle(TabSnapshot tab) =>
         !tab.Visible && !tab.PlayingAudio && !tab.Loading && !tab.Downloading && !tab.KeepActive;
 
@@ -52,10 +63,12 @@ public static class TabLifecycle
     public static bool CanDiscard(TabSnapshot tab) => tab.State != TabState.None && !tab.IsPrivate && IsIdle(tab);
 
     /// <param name="allowDiscard">False when the person turned off freeing memory from idle tabs: tabs may then still be suspended, never discarded.</param>
-    public static TabAction Decide(TabSnapshot tab, bool lowMemory, bool allowDiscard = true)
+    public static TabAction Decide(TabSnapshot tab, bool lowMemory, bool allowDiscard = true, bool savePower = false)
     {
         if (allowDiscard && CanDiscard(tab) && tab.HiddenFor >= (lowMemory ? LowMemoryDiscardAfter : DiscardAfter)) return TabAction.Discard;
-        if (CanSuspend(tab) && tab.HiddenFor >= (lowMemory ? LowMemorySuspendAfter : SuspendAfter)) return TabAction.Suspend;
+        var suspendAfter = lowMemory ? LowMemorySuspendAfter : SuspendAfter;
+        if (savePower && PowerSaveSuspendAfter < suspendAfter) suspendAfter = PowerSaveSuspendAfter;
+        if (CanSuspend(tab) && tab.HiddenFor >= suspendAfter) return TabAction.Suspend;
         return TabAction.Keep;
     }
 }

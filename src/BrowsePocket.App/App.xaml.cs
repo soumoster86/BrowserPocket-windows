@@ -89,7 +89,8 @@ public partial class App : Application
         RunAction(action, last, freshWindow: false);
     }
 
-    private BrowserWindow OpenSaved(Data.SessionWindow saved) =>
+    /// <summary>Opens a saved window: its tabs, groups and pins. Only the selected tab loads straight away.</summary>
+    internal BrowserWindow OpenSaved(Data.SessionWindow saved) =>
         OpenWindow(isPrivate: false, saved.Tabs.Select(t => t.Url).ToList(), saved.Selected, saved.Tabs.Select(t => t.Title).ToList(),
             saved.Groups, saved.Tabs.Select(t => t.Group).ToList(), saved.Tabs.Select(t => t.Pinned).ToList());
 
@@ -297,7 +298,8 @@ public partial class App : Application
             {
                 var lowMemory = MemoryLoadPercent() >= TabLifecycle.HighMemoryLoadPercent;
                 var budget = new BrowserWindow.DiscardBudget(lowMemory ? 1 : int.MaxValue);
-                foreach (var window in _windows.ToList()) await window.TidyTabsAsync(lowMemory, scale, budget);
+                var savePower = PowerStatus.Saving;
+                foreach (var window in _windows.ToList()) await window.TidyTabsAsync(lowMemory, scale, budget, savePower);
             }
             finally
             {

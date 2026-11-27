@@ -94,6 +94,7 @@ public sealed partial class BrowserWindow : Window
             // Private windows are dark in every theme, so they are never mistaken for normal ones.
             Root.RequestedTheme = ElementTheme.Dark;
             PrivateBadge.Visibility = Visibility.Visible;
+            SavedSessionsMenuItem.Visibility = Visibility.Collapsed;
             HomeNote.Text = "Private window. History, cookies and site data from this window are deleted when you close it.";
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.Dark;
         }
@@ -194,6 +195,7 @@ public sealed partial class BrowserWindow : Window
         if (locked)
         {
             CloseFind();
+            CloseScreenshot();
             LockScreen.OnShown();
         }
         else
@@ -318,7 +320,7 @@ public sealed partial class BrowserWindow : Window
         public int Left { get; set; } = left;
     }
 
-    public async Task TidyTabsAsync(bool lowMemory, double timeScale, DiscardBudget budget)
+    public async Task TidyTabsAsync(bool lowMemory, double timeScale, DiscardBudget budget, bool savePower = false)
     {
         var minimized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
         var allowDiscard = Engine.Settings.FreeIdleTabMemory;
@@ -328,7 +330,7 @@ public sealed partial class BrowserWindow : Window
             var visible = (tab == _current || InSplit(tab)) && !minimized;
             var snapshot = tab.Snapshot(visible);
             snapshot = snapshot with { HiddenFor = TimeSpan.FromTicks((long)(snapshot.HiddenFor.Ticks * timeScale)) };
-            switch (TabLifecycle.Decide(snapshot, lowMemory, allowDiscard))
+            switch (TabLifecycle.Decide(snapshot, lowMemory, allowDiscard, savePower))
             {
                 case TabAction.Suspend:
                     if (await tab.SuspendAsync()) tab.Log($"Suspended tab {Urls.DisplayHost(tab.Url)}");
@@ -601,6 +603,7 @@ private void ReopenClosedTab()
         CloseFind();
         CloseReader();
         CloseAiPanel(); // an answer belongs to the page it was asked about
+        CloseScreenshot();
         LeaveOmnibox();
         var leaving = _current;
         _current = tab;
@@ -841,6 +844,9 @@ private void ReopenClosedTab()
             ErrorBack.Visibility = tab.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
         }
         EdgeMenuItem.IsEnabled = web && Urls.IsWeb(tab.Url);
+        ScreenshotMenuItem.IsEnabled = web;
+        // The picture on screen belongs to one page: it goes when that page gives way to another view.
+        if (_shotTab != null && (tab != _shotTab || !web || ErrorPanel.Visibility == Visibility.Visible)) CloseScreenshot();
         UpdateStreamingBar(web && imitation == null && !IsPrivate ? ProtectedVideo.SiteName(tab.Url) : null);
         var aiHere = web && AiAvailable;
         AiSummariseItem.Visibility = aiHere ? Visibility.Visible : Visibility.Collapsed;
@@ -1672,6 +1678,8 @@ private void ReopenClosedTab()
         void Render()
         {
             rows.Children.Clear();
+            if (PowerStatus.Saving)
+                rows.Children.Add(new TextBlock { Text = "Saving power: hidden tabs are paused after 1 minute.", FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
             foreach (var t in _tabs.ToList())
             {
                 var grid = new Grid { ColumnSpacing = 8 };
@@ -1860,7 +1868,10 @@ private void ReopenClosedTab()
             var unguarded = action;
             action = () =>
             {
-                if (!LockService.Locked) unguarded();
+                if (LockService.Locked) return;
+                // Any other shortcut acts on the page, so a screenshot held over it goes first.
+                if (!(key == VirtualKey.S && modifiers.HasFlag(VirtualKeyModifiers.Shift))) CloseScreenshot();
+                unguarded();
             };
             var accelerator = new KeyboardAccelerator { Modifiers = modifiers, Key = key };
             accelerator.Invoked += (_, args) =>
@@ -1885,6 +1896,7 @@ private void ReopenClosedTab()
         Add(ctrl, VirtualKey.N, () => App.Current!.OpenWindow(false, []));
         Add(ctrlShift, VirtualKey.N, () => App.Current!.OpenWindow(true, []));
         Add(ctrlShift, VirtualKey.E, ToggleSplit);
+        Add(ctrlShift, VirtualKey.S, () => _ = TakeScreenshotAsync());
         Add(ctrlShift, VirtualKey.A, () => _ = ShowTabSearchAsync());
         Add(ctrlShift, VirtualKey.U, () => _ = ToggleReadAloudAsync());
         Add(ctrl, VirtualKey.W, CloseActiveTab);

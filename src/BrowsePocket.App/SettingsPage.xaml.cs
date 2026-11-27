@@ -53,6 +53,7 @@ public sealed partial class SettingsPage : UserControl
             DashboardToggle.IsOn = s.ShowPrivacyDashboard;
             StatsToggle.IsOn = s.KeepPrivacyStats;
             FillProxy(s.Proxy);
+            FillDns(s.SecureDns ?? new SecureDnsSettings());
             var engines = Engine.Data.SearchEngines.All();
             EngineChoice.ItemsSource = engines;
             EngineChoice.SelectedItem = SearchEngine.Current(engines, s.SearchEngineId);
@@ -67,6 +68,10 @@ public sealed partial class SettingsPage : UserControl
             NotifyToggle.IsOn = s.WebNotifications;
             ExtToggle.IsOn = s.ExtensionsEnabled;
             FreeMemoryToggle.IsOn = s.FreeIdleTabMemory;
+            SavePowerToggle.IsOn = s.SavePowerOnBattery;
+            PowerNow.Text = PowerStatus.Saving ? "Right now: saving power."
+                : PowerStatus.OnBattery || PowerStatus.EnergySaverOn ? "Right now: not saving power, because this is off."
+                : "Right now: plugged in, so tabs are paused at the usual times.";
             SmartScreenToggle.IsOn = s.SafeBrowsing;
             LookalikeToggle.IsOn = s.LookalikeWarnings;
             IdmCard.Visibility = IdmService.Available ? Visibility.Visible : Visibility.Collapsed;
@@ -575,6 +580,59 @@ public sealed partial class SettingsPage : UserControl
         }
     }
 
+    // ---- Secure DNS ------------------------------------------------------------------------------
+
+    private void FillDns(SecureDnsSettings saved)
+    {
+        var dns = saved.Normalized();
+        DnsChoice.SelectedIndex = Math.Max(0, SecureDnsSettings.Modes.ToList().IndexOf(dns.Mode));
+        DnsCustom.Text = dns.Custom;
+        ShowDnsFields();
+        UpdateDnsStatus();
+    }
+
+    private string ChosenDnsMode => SecureDnsSettings.Modes[Math.Max(0, DnsChoice.SelectedIndex)];
+
+    private void ShowDnsFields() => DnsCustom.Visibility = ChosenDnsMode == "CUSTOM" ? Visibility.Visible : Visibility.Collapsed;
+
+    private void UpdateDnsStatus()
+    {
+        var saved = (Engine.Settings.SecureDns ?? new SecureDnsSettings()).Normalized();
+        var pending = saved.Address() != Engine.StartedSecureDns.Address();
+        // Never claims encryption that isn't in force: a choice that couldn't be applied says so.
+        DnsStatus.Text = Engine.SecureDnsProblem is { } problem ? problem
+            : pending ? $"In use now: {Engine.StartedSecureDns.Describe()}. After a restart: {saved.Describe()}."
+            : $"In use: {saved.Describe()}.";
+        DnsRestartButton.Visibility = pending || Engine.SecureDnsProblem != null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnDnsChoiceChanged(object sender, SelectionChangedEventArgs e) => ShowDnsFields();
+
+    private void OnSaveDns(object sender, RoutedEventArgs e)
+    {
+        var dns = new SecureDnsSettings { Mode = ChosenDnsMode, Custom = DnsCustom.Text }.Normalized();
+        if (dns.Problem() is { } problem)
+        {
+            SayDns(problem);
+            return;
+        }
+        Engine.UpdateSettings(s => s with { SecureDns = dns });
+        UpdateDnsStatus();
+        SayDns(dns.Address() == Engine.StartedSecureDns.Address() ? "Saved. Nothing changes: this is the choice in use." : "Saved. Restart BrowsePocket to use it.");
+    }
+
+    private void SayDns(string text)
+    {
+        DnsMessage.Text = text;
+        DnsMessage.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnRestartForDns(object sender, RoutedEventArgs e)
+    {
+        if (Owner == null || !await Owner.ConfirmAsync("Restart BrowsePocket?", "Your tabs come back as they were. Private windows close.", "Restart", "Not now")) return;
+        if (!App.Current!.Restart()) SayDns("BrowsePocket couldn't restart itself. Close it and open it again.");
+    }
+
     // ---- Proxy ------------------------------------------------------------------------------------
 
     private void FillProxy(ProxySettings saved)
@@ -1058,6 +1116,7 @@ public sealed partial class SettingsPage : UserControl
             "notify" => s with { WebNotifications = on },
             "extensions" => s with { ExtensionsEnabled = on },
             "freememory" => s with { FreeIdleTabMemory = on },
+            "savepower" => s with { SavePowerOnBattery = on },
             "homebutton" => s with { ShowHomeButton = on },
             "dashboard" => s with { ShowPrivacyDashboard = on },
             "stats" => s with { KeepPrivacyStats = on },

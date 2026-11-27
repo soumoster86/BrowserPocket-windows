@@ -51,6 +51,9 @@ public sealed record Settings
     /// <summary>The web proxy (see <c>ProxySettings</c>); applied when BrowsePocket starts.</summary>
     public BrowsePocket.Browser.ProxySettings Proxy { get; init; } = new();
 
+    /// <summary>Secure DNS (see <c>SecureDnsSettings</c>); applied when BrowsePocket starts. Windows only, never in a backup.</summary>
+    public BrowsePocket.Browser.SecureDnsSettings SecureDns { get; init; } = new();
+
     /// <summary>Let sites show notifications as Windows toasts (each site still has to be allowed). Windows only.</summary>
     public bool WebNotifications { get; init; } = true;
 
@@ -69,6 +72,9 @@ public sealed record Settings
     /// saver; a discarded tab reloads when you return to it. Off keeps every tab, which may use a lot of memory.
     /// </summary>
     public bool FreeIdleTabMemory { get; init; } = true;
+
+    /// <summary>Pause hidden tabs sooner while the PC runs on battery or Windows' energy saver is on (Windows only).</summary>
+    public bool SavePowerOnBattery { get; init; } = true;
 
     /// <summary>Origins whose tabs stay active in the background on this PC.</summary>
     public string[] KeepActiveSites { get; init; } = [];
@@ -137,15 +143,23 @@ public sealed class JsonStore<T>(string path) where T : class, new()
 {
     private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
-    public T Load()
+    public T Load() => TryLoad(out var value) ? value : new T();
+
+    /// <summary>
+    /// Like <see cref="Load"/>, but says when a file that is there couldn't be read, so a caller keeping the person's own
+    /// data doesn't write an empty list over it. A file that doesn't exist yet reads as empty.
+    /// </summary>
+    public bool TryLoad(out T value)
     {
+        value = new T();
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? new T() : new T();
+            if (File.Exists(path)) value = JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? new T();
+            return true;
         }
-        catch (Exception e) when (e is JsonException or IOException)
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
-            return new T();
+            return false;
         }
     }
 

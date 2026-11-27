@@ -152,13 +152,14 @@
             <Button Grid.Column="8" Style="{StaticResource NavButton}" ToolTipService.ToolTip="Menu" AutomationProperties.Name="Menu">
                 <FontIcon Glyph="&#xE712;" FontSize="16" />
                 <Button.Flyout>
-                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                    <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnMainMenuOpening">
                         <MenuFlyoutItem Text="New tab" KeyboardAcceleratorTextOverride="Ctrl+T" Click="OnNewTab" />
                         <MenuFlyoutItem Text="New window" KeyboardAcceleratorTextOverride="Ctrl+N" Click="OnNewWindow" />
                         <MenuFlyoutItem Text="New private window" KeyboardAcceleratorTextOverride="Ctrl+Shift+N" Click="OnNewPrivateWindow" />
                         <MenuFlyoutItem x:Name="SplitMenuItem" Text="Split view" KeyboardAcceleratorTextOverride="Ctrl+Shift+E" Click="OnToggleSplit" />
                         <MenuFlyoutItem Text="Search tabs…" KeyboardAcceleratorTextOverride="Ctrl+Shift+A" Click="OnTabSearch" />
                         <MenuFlyoutItem Text="Tabs and memory…" Click="OnTabsMemory" />
+                        <MenuFlyoutItem x:Name="SavedSessionsMenuItem" Text="Saved sessions…" Click="OnSavedSessions" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem Text="History" KeyboardAcceleratorTextOverride="Ctrl+H" Click="OnOpenHistory" />
                         <MenuFlyoutItem Text="Bookmarks" KeyboardAcceleratorTextOverride="Ctrl+Shift+O" Click="OnOpenBookmarks" />
@@ -174,6 +175,7 @@
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem Text="Print…" KeyboardAcceleratorTextOverride="Ctrl+P" Click="OnPrint" />
                         <MenuFlyoutItem Text="Save page as PDF…" Click="OnSavePdf" />
+                        <MenuFlyoutItem x:Name="ScreenshotMenuItem" Text="Take screenshot…" KeyboardAcceleratorTextOverride="Ctrl+Shift+S" Click="OnScreenshot" />
                         <MenuFlyoutItem Text="Find on page" KeyboardAcceleratorTextOverride="Ctrl+F" Click="OnFind" />
                         <MenuFlyoutItem x:Name="ReadAloudMenuItem" Text="Read aloud" KeyboardAcceleratorTextOverride="Ctrl+Shift+U" Click="OnReadAloud" />
                         <MenuFlyoutSeparator />
@@ -625,6 +627,38 @@
             </local:SplitterGrip>
             <Border x:Name="PaneRing" Grid.Column="0" Visibility="Collapsed" BorderBrush="{ThemeResource PocketPrimary}"
                     BorderThickness="2" IsHitTestVisible="False" />
+        </Grid>
+
+        <!-- Screenshot: the picture just taken, in place of the page (which is hidden meanwhile, so Windows' accessibility
+             tools can reach these controls). Drag on the picture to keep only a part. -->
+        <Grid x:Name="ShotOverlay" Grid.Row="3" Visibility="Collapsed" Background="{ThemeResource PocketBackground}" KeyDown="OnShotKeyDown">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Padding="16,8" ColumnSpacing="8" Background="{ThemeResource PocketSurface}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="ShotHint" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button x:Name="ShotCopy" Grid.Column="1" Content="Copy" Style="{StaticResource AccentButtonStyle}" Click="OnShotCopy" />
+                <Button x:Name="ShotSave" Grid.Column="2" Content="Save…" Click="OnShotSave" />
+                <Button x:Name="ShotWhole" Grid.Column="3" Content="Whole page" Click="OnShotWholePage" />
+                <Button Grid.Column="4" Content="Close" Click="OnShotClose" />
+            </Grid>
+            <ScrollViewer x:Name="ShotScroller" Grid.Row="1" Padding="16" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                          SizeChanged="OnShotAreaSizeChanged">
+                <Canvas x:Name="ShotCanvas" HorizontalAlignment="Center" VerticalAlignment="Top" Background="Transparent"
+                        PointerPressed="OnShotPressed" PointerMoved="OnShotMoved" PointerReleased="OnShotReleased" PointerCaptureLost="OnShotReleased">
+                    <Image x:Name="ShotImage" Stretch="Fill" AutomationProperties.Name="The screenshot" />
+                    <Rectangle x:Name="ShotSelection" Visibility="Collapsed" IsHitTestVisible="False" Stroke="{ThemeResource PocketPrimary}"
+                               StrokeThickness="2" Fill="#33808080" />
+                </Canvas>
+            </ScrollViewer>
         </Grid>
 
         <!-- App lock (FR-37): covers everything, tabs included, until the PIN or Windows Hello is given. -->

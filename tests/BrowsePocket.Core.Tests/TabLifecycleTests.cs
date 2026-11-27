@@ -67,6 +67,26 @@ public class TabLifecycleTests
     }
 
     [Fact]
+    public void SavingPowerSuspendsSoonerButNeverDiscardsSooner()
+    {
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(0.5), lowMemory: false, savePower: true));
+        Assert.Equal(TabAction.Suspend, TabLifecycle.Decide(Hidden(1.5), lowMemory: false, savePower: true));
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(1.5), lowMemory: false));
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(29, TabState.Suspended), lowMemory: false, savePower: true));
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(5) with { PlayingAudio = true }, lowMemory: false, savePower: true));
+        Assert.Equal(TabAction.Keep, TabLifecycle.Decide(Hidden(5) with { KeepActive = true }, lowMemory: false, savePower: true));
+    }
+
+    [Theory]
+    [InlineData(true, 0, 0, true)]     // on battery
+    [InlineData(true, 1, 1, true)]     // plugged in, energy saver on
+    [InlineData(true, 1, 0, false)]    // plugged in
+    [InlineData(true, 255, 0, false)]  // unknown: carry on as usual
+    [InlineData(false, 0, 1, false)]   // turned off
+    public void PowerIsSavedOnBatteryOrWithEnergySaverWhenChosen(bool chosen, byte acLine, byte saver, bool expected) =>
+        Assert.Equal(expected, TabLifecycle.ShouldSavePower(chosen, acLine, saver));
+
+    [Fact]
     public void PrivateTabsAreNeverDiscarded()
     {
         Assert.Equal(TabAction.Suspend, TabLifecycle.Decide(Hidden(2, isPrivate: true), lowMemory: true));
