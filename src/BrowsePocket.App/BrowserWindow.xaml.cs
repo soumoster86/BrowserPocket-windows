@@ -124,7 +124,7 @@ public sealed partial class BrowserWindow : Window
         SettingsView.Owner = this;
         AboutView.Owner = this;
         DownloadsPanel.Owner = this;
-        AddKeyboardShortcuts();
+        ApplyShortcuts();
         AppWindow.Closing += OnClosing;
         Engine.SettingsChanged += OnSettingsChanged;
         Engine.Downloads.Started += OnDownloadStarted;
@@ -150,6 +150,7 @@ public sealed partial class BrowserWindow : Window
         }
         if (Tabs.SelectedItem == null && Tabs.TabItems.Count > 0) Tabs.SelectedIndex = 0;
         RestoreGroups(groups, tabGroups);
+        ApplyTabLayout();
         if (Engine.EngineUpdateReady) ShowEngineUpdate();
         UpdateRestoreBar();
         // A fresh install welcomes the person once, in the first normal window.
@@ -218,6 +219,8 @@ public sealed partial class BrowserWindow : Window
     private void OnSettingsChanged()
     {
         ApplyLock();
+        ApplyShortcuts();
+        ApplyTabLayout();
         ApplyAddressBarPosition();
         if (!IsPrivate) ApplyTheme();
         ApplyChromeLook();
@@ -468,6 +471,8 @@ public sealed partial class BrowserWindow : Window
         };
         Add("Open in split view", () => SplitWith(tab), () => _current != null && tab != _current && !IsSplit);
         Add("Move tab to new window", () => { if (InSplit(tab)) ExitSplit(); MoveToNewWindow(tab); }, () => _tabs.Count > 1);
+        var sideItem = Add("Show tabs on the side", () => RunCommand("verticaltabs"));
+        menu.Opening += (_, _) => sideItem.Text = Engine.Settings.VerticalTabs ? "Show tabs on top" : "Show tabs on the side";
         menu.Items.Add(new MenuFlyoutSeparator());
         AddGroupItems(menu, tab);
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -543,6 +548,7 @@ public sealed partial class BrowserWindow : Window
     /// <summary>Dragging inside the strip reorders its items: the tab list follows, so Ctrl+Tab and the saved session match.</summary>
     private void OnTabItemsChanged(TabView sender, Windows.Foundation.Collections.IVectorChangedEventArgs args)
     {
+        RefreshSideTabs();
         var order = Tabs.TabItems.Select(i => (i as TabViewItem)?.Tag as BrowserTab).Where(t => t != null).ToList();
         if (order.Count != _tabs.Count || order.SequenceEqual(_tabs)) return;
         _tabs.Clear();
@@ -607,6 +613,7 @@ private void ReopenClosedTab()
         LeaveOmnibox();
         var leaving = _current;
         _current = tab;
+        SyncSideSelection();
         // Choosing a tab outside the two panes ends the split view.
         var splitEnds = IsSplit && !InSplit(tab);
         // A picture of the page we are leaving, for its hover preview (kept in memory only). It
@@ -653,6 +660,7 @@ private void ReopenClosedTab()
 
     private void OnTabChanged(BrowserTab tab)
     {
+        UpdateSideRow(tab);
         CheckReadingPage(tab);
         if (tab != _current) return;
         if (tab.Url != _lastUrl && tab.ReaderOpen == false) CloseReader();
@@ -1841,108 +1849,6 @@ private void ReopenClosedTab()
     public void RunPageShortcut(string combo)
     {
         if (_pageShortcuts.TryGetValue(combo, out var action)) action();
-    }
-
-    private static string? CodeOf(VirtualKey key) => key switch
-    {
-        >= VirtualKey.A and <= VirtualKey.Z => "Key" + (char)('A' + (key - VirtualKey.A)),
-        >= VirtualKey.Number0 and <= VirtualKey.Number9 => "Digit" + (key - VirtualKey.Number0),
-        >= VirtualKey.F1 and <= VirtualKey.F12 => "F" + (key - VirtualKey.F1 + 1),
-        VirtualKey.Tab => "Tab",
-        VirtualKey.Delete => "Delete",
-        VirtualKey.Home => "Home",
-        (VirtualKey)188 => "Comma",
-        (VirtualKey)187 => "Equal",
-        (VirtualKey)189 => "Minus",
-        VirtualKey.Add => "NumpadAdd",
-        VirtualKey.Subtract => "NumpadSubtract",
-        VirtualKey.NumberPad0 => "Numpad0",
-        _ => null,
-    };
-
-    private void AddKeyboardShortcuts()
-    {
-        void Add(VirtualKeyModifiers modifiers, VirtualKey key, Action action)
-        {
-            // While the app is locked, shortcuts do nothing: the pages are hidden and must stay untouched.
-            var unguarded = action;
-            action = () =>
-            {
-                if (LockService.Locked) return;
-                // Any other shortcut acts on the page, so a screenshot held over it goes first.
-                if (!(key == VirtualKey.S && modifiers.HasFlag(VirtualKeyModifiers.Shift))) CloseScreenshot();
-                unguarded();
-            };
-            var accelerator = new KeyboardAccelerator { Modifiers = modifiers, Key = key };
-            accelerator.Invoked += (_, args) =>
-            {
-                action();
-                args.Handled = true;
-            };
-            Root.KeyboardAccelerators.Add(accelerator);
-            // Back, forward, reload and print are left to WebView2 inside a page; it does them itself.
-            if (CodeOf(key) is { } code && !(modifiers == VirtualKeyModifiers.Menu && key is VirtualKey.Left or VirtualKey.Right)
-                && key is not (VirtualKey.F5 or VirtualKey.R or VirtualKey.P))
-            {
-                var combo = (modifiers.HasFlag(VirtualKeyModifiers.Control) ? "C" : "") + (modifiers.HasFlag(VirtualKeyModifiers.Shift) ? "S" : "")
-                    + (modifiers.HasFlag(VirtualKeyModifiers.Menu) ? "A" : "") + "+" + code;
-                _pageShortcuts[combo] = action;
-                lock (PageShortcutKeys) PageShortcutKeys.Add(combo);
-            }
-        }
-        const VirtualKeyModifiers ctrl = VirtualKeyModifiers.Control;
-        const VirtualKeyModifiers ctrlShift = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift;
-        Add(ctrl, VirtualKey.T, NewTab);
-        Add(ctrl, VirtualKey.N, () => App.Current!.OpenWindow(false, []));
-        Add(ctrlShift, VirtualKey.N, () => App.Current!.OpenWindow(true, []));
-        Add(ctrlShift, VirtualKey.E, ToggleSplit);
-        Add(ctrlShift, VirtualKey.S, () => _ = TakeScreenshotAsync());
-        Add(ctrlShift, VirtualKey.A, () => _ = ShowTabSearchAsync());
-        Add(ctrlShift, VirtualKey.U, () => _ = ToggleReadAloudAsync());
-        Add(ctrl, VirtualKey.W, CloseActiveTab);
-        Add(ctrl, VirtualKey.F4, CloseActiveTab);
-        Add(ctrlShift, VirtualKey.T, ReopenClosedTab);
-        Add(ctrl, VirtualKey.Tab, () => SelectTabOffset(1));
-        Add(ctrlShift, VirtualKey.Tab, () => SelectTabOffset(-1));
-        Add(ctrl, VirtualKey.L, FocusOmnibox);
-        Add(VirtualKeyModifiers.Menu, VirtualKey.D, FocusOmnibox);
-        Add(VirtualKeyModifiers.None, VirtualKey.F6, FocusOmnibox);
-        Add(VirtualKeyModifiers.Menu, VirtualKey.Left, () => { _current?.GoBack(); UpdateToolbar(); });
-        Add(VirtualKeyModifiers.Menu, VirtualKey.Right, () => _current?.GoForward());
-        Add(VirtualKeyModifiers.Menu, VirtualKey.Home, GoHome);
-        Add(VirtualKeyModifiers.None, VirtualKey.F5, () => _current?.ReloadOrStop());
-        Add(ctrl, VirtualKey.R, () => _current?.ReloadOrStop());
-        Add(ctrl, VirtualKey.P, () => _current?.Print());
-        Add(ctrl, VirtualKey.D, ToggleBookmark);
-        Add(ctrl, VirtualKey.F, ShowFind);
-        Add(VirtualKeyModifiers.None, VirtualKey.F3, () => FindStep(forward: true));
-        Add(VirtualKeyModifiers.Shift, VirtualKey.F3, () => FindStep(forward: false));
-        Add(ctrl, VirtualKey.H, () => OpenInternal(InternalPage.Library, "history"));
-        Add(ctrlShift, VirtualKey.B, ToggleBookmarksBar);
-        Add(ctrlShift, VirtualKey.O, () => OpenInternal(InternalPage.Library, "bookmarks"));
-        Add(ctrl, VirtualKey.J, () => OpenInternal(InternalPage.Library, "downloads"));
-        Add(ctrl, (VirtualKey)188, () => OpenInternal(InternalPage.Settings)); // Ctrl+,
-        Add(ctrlShift, VirtualKey.Delete, () => _ = SettingsPage.ClearBrowsingDataAsync(this));
-        Add(VirtualKeyModifiers.None, VirtualKey.F9, () => _ = ToggleReaderAsync());
-        // Zoom (FR-25): Ctrl+plus, Ctrl+minus and Ctrl+0, with Ctrl+wheel forwarded by the page script.
-        Add(ctrl, (VirtualKey)187, () => ZoomStep(1));
-        Add(ctrlShift, (VirtualKey)187, () => ZoomStep(1));
-        Add(ctrl, VirtualKey.Add, () => ZoomStep(1));
-        Add(ctrl, (VirtualKey)189, () => ZoomStep(-1));
-        Add(ctrl, VirtualKey.Subtract, () => ZoomStep(-1));
-        Add(ctrl, VirtualKey.Number0, () => ZoomStep(0));
-        Add(ctrl, VirtualKey.NumberPad0, () => ZoomStep(0));
-        for (var i = 1; i <= 9; i++)
-        {
-            var n = i;
-            Add(ctrl, VirtualKey.Number0 + n, () =>
-            {
-                if (_tabs.Count == 0) return;
-                Tabs.SelectedIndex = n == 9 ? _tabs.Count - 1 : Math.Min(n - 1, _tabs.Count - 1);
-            });
-        }
-        Add(VirtualKeyModifiers.None, VirtualKey.F11, () =>
-            SetFullScreen(AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen));
     }
 
     public static bool IsCtrlDown() =>

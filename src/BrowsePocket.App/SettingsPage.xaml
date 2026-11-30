@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <UserControl
     x:Class="BrowsePocket.App.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -62,7 +62,21 @@
                     <x:String>At the top</x:String>
                     <x:String>At the bottom</x:String>
                 </RadioButtons>
+                <RadioButtons x:Name="TabsChoice" Header="Tabs" SelectionChanged="OnTabsChoiceChanged" MaxColumns="2">
+                    <x:String>Along the top</x:String>
+                    <x:String>Down the side</x:String>
+                </RadioButtons>
+                <CheckBox x:Name="NarrowTabsBox" Content="Show only the tabs' icons" Click="OnNarrowTabsClicked" />
+                <TextBlock Text="Tabs down the side show more of their titles, and suit wide screens. Switch from a tab's menu, or with Ctrl+Shift+comma unless you change that shortcut." Style="{StaticResource Hint}" />
                 <ToggleSwitch x:Name="TintToggle" Header="Colour the tab strip and toolbar with the accent" Toggled="OnToggle" Tag="tint" />
+            </StackPanel>
+
+            <!-- Keyboard shortcuts: every command with its keys, changed one at a time (Shortcuts, BrowserWindow.EditShortcutAsync). -->
+            <StackPanel Style="{StaticResource Card}">
+                <TextBlock Text="Keyboard shortcuts" Style="{StaticResource CardTitle}" />
+                <TextBlock Text="Choose Change to give a command new keys. Keys another command had move to the one you change. The command palette (F2 or Ctrl+Shift+P unless changed) finds every command, open tab, bookmark and recent page." Style="{StaticResource Hint}" />
+                <StackPanel x:Name="ShortcutList" Spacing="0" />
+                <Button Content="Reset all shortcuts" Click="OnResetShortcuts" />
             </StackPanel>
 
             <!-- Themes: an accent and a new-tab background together. -->

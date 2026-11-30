@@ -78,15 +78,13 @@ public sealed partial class AboutPage : UserControl
 
         ShortcutTable.Children.Clear();
         ShortcutTable.RowDefinitions.Clear();
+        // The keys as they are now, including any changed in Settings › Keyboard shortcuts.
         Table(ShortcutTable,
         [
-            ("Ctrl+T", "New tab"), ("Ctrl+N", "New window"), ("Ctrl+Shift+N", "New private window"), ("Ctrl+W", "Close tab"),
-            ("Ctrl+Shift+T", "Reopen a closed tab"), ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab"), ("Ctrl+L, Alt+D, F6", "Go to the address bar"),
-            ("Alt+Left / Alt+Right", "Back / forward"), ("Alt+Home", "Home"), ("F5, Ctrl+R", "Reload"), ("Ctrl+F", "Find on page"),
-            ("Ctrl+D", "Bookmark this page"), ("Ctrl+Shift+B", "Show or hide the bookmarks bar"), ("Ctrl+H", "History"),
-            ("Ctrl+Shift+O", "Bookmarks"), ("Ctrl+J", "Downloads"), ("Ctrl+Shift+E", "Split view"), ("F9", "Reader view"), ("Ctrl+Shift+U", "Read aloud"), ("Ctrl+Shift+S", "Screenshot"),
-            ("Ctrl+P", "Print"), ("Ctrl+Plus / Ctrl+Minus / Ctrl+0", "Zoom in / out / reset"), ("F11", "Full screen"),
-            ("Ctrl+Shift+Delete", "Clear browsing data"), ("Ctrl+,", "Settings"),
+            .. BrowsePocket.Browser.Shortcuts.Commands
+                .Select(c => (Keys: BrowsePocket.Browser.Shortcuts.Text(s.Shortcuts, c.Id), c.Name))
+                .Where(c => c.Keys.Length > 0),
+            ("Ctrl+1 to Ctrl+8, Ctrl+9", "Go to that tab, or the last one"),
         ]);
 
         NoticeList.Children.Clear();

@@ -514,7 +514,7 @@ public sealed class BrowserTab
             }
         };
         core.ContainsFullScreenElementChanged += (_, _) => _owner.SetFullScreen(core.ContainsFullScreenElement);
-        await inputScript;
+        _inputScriptId = await inputScript;
     }
 
     /// <summary>
@@ -746,10 +746,35 @@ public sealed class BrowserTab
                    "const raw=e.getBuffer();const copy=raw.slice(0);chrome.webview.releaseBuffer(raw);" +
                    "const p=pend[d.id]||(pend[d.id]={files:[],count:0});p.files[d.i]=new File([copy],d.name,{type:d.type});p.count++;" +
                    "if(p.count===d.n){delete pend[d.id];finish(p.files,d.x,d.y);}});})();" +
+                   // When the shortcuts change, BrowsePocket sends the new list (BrowserTab.RefreshShortcutKeysAsync).
+                   "chrome.webview.addEventListener('message',e=>{const d=e.data;if(top&&d&&d.bp==='keys'&&Array.isArray(d.keys)){k.clear();for(const x of d.keys)k.add(String(x));}});" +
                    "window.addEventListener('keydown',e=>{if(!e.isTrusted)return;" +
                    "const c=(e.ctrlKey?'C':'')+(e.shiftKey?'S':'')+(e.altKey?'A':'')+'+'+e.code;" +
                    "if(top&&k.has(c)){e.preventDefault();e.stopImmediatePropagation();post(n+':'+c);return;}" +
                    "if(e.key!=='Escape')act();},true);})();";
+        }
+    }
+
+    private string? _inputScriptId;
+
+    /// <summary>
+    /// The keyboard shortcuts changed: pages loaded from now on get the new list with the input script, and the page
+    /// showing now is sent it. (Sending only changes which keys the page hands over; BrowsePocket checks them again.)
+    /// </summary>
+    public async Task RefreshShortcutKeysAsync()
+    {
+        if (_view?.CoreWebView2 is not { } core || _inputScriptId == null) return;
+        try
+        {
+            core.RemoveScriptToExecuteOnDocumentCreated(_inputScriptId);
+            _inputScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(InputScript);
+            string[] keys;
+            lock (BrowserWindow.PageShortcutKeys) keys = [.. BrowserWindow.PageShortcutKeys];
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(new { bp = "keys", keys }));
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        {
+            Log($"Shortcut keys not updated: {e.Message}");
         }
     }
 

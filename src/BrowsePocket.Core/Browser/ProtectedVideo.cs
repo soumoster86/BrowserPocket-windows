@@ -3,7 +3,7 @@ namespace BrowsePocket.Browser;
 /// <summary>
 /// Streaming sites whose protected (DRM) video may not play in BrowsePocket, and the way to hand a page to Edge.
 ///
-/// Netflix and Prime Video are not listed: they play in BrowsePocket. The services below keep the suggestion to open
+/// Netflix, Prime Video and JioHotstar are not listed: they play in BrowsePocket. The services below keep the suggestion to open
 /// the page in Microsoft Edge.
 /// </summary>
 public static class ProtectedVideo
@@ -11,8 +11,6 @@ public static class ProtectedVideo
     private static readonly (string Domain, string Name)[] Sites =
     [
         ("disneyplus.com", "Disney+"),
-        ("hotstar.com", "JioHotstar"),
-        ("jiohotstar.com", "JioHotstar"),
         ("hulu.com", "Hulu"),
         ("max.com", "Max"),
         ("peacocktv.com", "Peacock"),

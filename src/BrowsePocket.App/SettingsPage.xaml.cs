@@ -44,6 +44,10 @@ public sealed partial class SettingsPage : UserControl
             BarChoice.SelectedIndex = s.BookmarksBar switch { "NEVER" => 0, "ALWAYS" => 2, _ => 1 };
             AddressBarChoice.SelectedIndex = s.AddressBar == "BOTTOM" ? 1 : 0;
             TintToggle.IsOn = s.TintedChrome;
+            TabsChoice.SelectedIndex = s.VerticalTabs ? 1 : 0;
+            NarrowTabsBox.IsChecked = s.VerticalTabsNarrow;
+            NarrowTabsBox.Visibility = s.VerticalTabs ? Visibility.Visible : Visibility.Collapsed;
+            FillShortcuts();
             FillThemes();
             StartupChoice.SelectedIndex = s.ContinueWhereLeftOff ? 1 : 0;
             HomeButtonToggle.IsOn = s.ShowHomeButton;
@@ -848,6 +852,83 @@ public sealed partial class SettingsPage : UserControl
             box.Click += OnNewsSourceClicked;
             NewsSourceList.Children.Add(box);
         }
+    }
+
+    // ---- Tabs and keyboard shortcuts ----------------------------------------------------------------
+
+    private void OnTabsChoiceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || TabsChoice.SelectedIndex < 0) return;
+        var side = TabsChoice.SelectedIndex == 1;
+        NarrowTabsBox.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
+        Engine.UpdateSettings(s => s with { VerticalTabs = side });
+    }
+
+    private void OnNarrowTabsClicked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var narrow = NarrowTabsBox.IsChecked == true;
+        Engine.UpdateSettings(s => s with { VerticalTabsNarrow = narrow });
+    }
+
+    /// <summary>Every command under its group, with its keys and a Change button.</summary>
+    private void FillShortcuts()
+    {
+        var changed = Engine.Settings.Shortcuts;
+        ShortcutList.Children.Clear();
+        foreach (var group in BrowsePocket.Browser.Shortcuts.Commands.GroupBy(c => c.Group))
+        {
+            ShortcutList.Children.Add(new TextBlock
+            {
+                Text = group.Key, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 4),
+            });
+            foreach (var command in group)
+            {
+                var keys = BrowsePocket.Browser.Shortcuts.Text(changed, command.Id);
+                var isChanged = changed != null && changed.ContainsKey(command.Id);
+                var row = new Grid { ColumnSpacing = 12, MinHeight = 40 };
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(new TextBlock { Text = command.Name, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
+                var shown = new TextBlock
+                {
+                    Text = keys.Length > 0 ? keys : "None", VerticalAlignment = VerticalAlignment.Center, Opacity = keys.Length > 0 ? 1 : 0.6,
+                    FontWeight = isChanged ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                };
+                if (isChanged) ToolTipService.SetToolTip(shown, "Changed from the default (" + (command.Defaults.Length > 0 ? string.Join(", ", command.Defaults) : "none") + ")");
+                Grid.SetColumn(shown, 1);
+                row.Children.Add(shown);
+                var change = new Button { Content = "Change", MinWidth = 80 };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(change, $"Change the shortcut for {command.Name}, now {(keys.Length > 0 ? keys : "none")}");
+                var info = command;
+                change.Click += async (_, _) =>
+                {
+                    if (Owner == null || !await Owner.EditShortcutAsync(info)) return;
+                    FillShortcuts();
+                    // The list was drawn again: the focus goes back to this command's button.
+                    ShortcutList.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<Button>())
+                        .FirstOrDefault(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b).StartsWith($"Change the shortcut for {info.Name},", StringComparison.Ordinal))
+                        ?.Focus(FocusState.Programmatic);
+                };
+                Grid.SetColumn(change, 2);
+                row.Children.Add(change);
+                ShortcutList.Children.Add(row);
+            }
+        }
+    }
+
+    private async void OnResetShortcuts(object sender, RoutedEventArgs e)
+    {
+        if (Engine.Settings.Shortcuts is not { Count: > 0 })
+        {
+            Owner?.ShowNote("All shortcuts are already the defaults");
+            return;
+        }
+        if (Owner != null && !await Owner.ConfirmAsync("Reset all shortcuts?", "Every command goes back to its default keys.", "Reset", "Cancel")) return;
+        Engine.UpdateSettings(s => s with { Shortcuts = [] });
+        FillShortcuts();
+        Owner?.ShowNote("Shortcuts reset");
     }
 
     private void OnWeekStartChanged(object sender, SelectionChangedEventArgs e)

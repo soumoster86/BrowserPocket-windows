@@ -34,7 +34,16 @@ public sealed partial class BrowserWindow
     private void OnScreenshot(object sender, RoutedEventArgs e) => _ = TakeScreenshotAsync();
 
     /// <summary>The menu's commands act on the page, so opening it puts the page back.</summary>
-    private void OnMainMenuOpening(object sender, object e) => CloseScreenshot();
+    private void OnMainMenuOpening(object sender, object e)
+    {
+        CloseScreenshot();
+        ShowShortcutsInMenu((MenuFlyout)sender);
+        VerticalTabsMenuItem.Text = Engine.Settings.VerticalTabs ? "Show tabs on top" : "Show tabs on the side";
+    }
+
+    private void OnToggleVerticalTabs(object sender, RoutedEventArgs e) => RunCommand("verticaltabs");
+
+    private void OnShowPalette(object sender, RoutedEventArgs e) => DispatcherQueue.TryEnqueue(() => RunCommand("palette"));
 
     private async Task TakeScreenshotAsync()
     {

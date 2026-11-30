@@ -151,6 +151,28 @@ Built and checked in the running app:
   Chromium's forced dark can be switched on for one tab through the DevTools Protocol (`Emulation.setAutoDarkModeOverride`),
   so it is applied when a navigation starts, from the site's saved choice, with no reload. A page that already has a
   dark design keeps it. Remembered per site, and restored after a restart.
+- Tabs on the side (Settings › Appearance › Tabs, Ctrl+Shift+comma, the main menu, a tab's menu or the command
+  palette): the tabs in a column down the left, with their icons and titles (248 pixels) or only their icons (56). The
+  top row becomes a plain title bar. The hidden `TabView` stays the record of the tabs and the selection, and the column
+  mirrors it, so selecting, closing (the row's ×, or the middle button), dragging to reorder, groups (a colour bar, and
+  the name as a chip on the first tab that collapses or expands the group) and the tab menu work as in the strip. A
+  window that starts with tabs on the side lets the strip load unseen first: a `TabView` that was never loaded doesn't
+  select, so the first page wouldn't open. Tabs can't be dragged between windows from the column.
+- Keyboard shortcuts (Settings › Keyboard shortcuts): every command (`Shortcuts.Commands`, 47 of them) with its keys and
+  a Change button that asks for the new keys, says which command already has them, and moves them; Remove shortcut,
+  Reset to the default, and Reset all. Keys that would get in the way are refused: a key without Ctrl or Alt (except
+  F1–F12), Ctrl+Alt (AltGr on some keyboards), Ctrl+C/V/X/A/Z/Y, Alt+F4, Alt+Tab and Ctrl+1–9 (tab numbers). Changes
+  are kept as `Shortcuts` in settings.json (not in a backup) and take effect at once in every window, including pages
+  already open: the page script that hands shortcuts over is re-added for new documents, and the page showing gets
+  the new list by message. The main menu, toolbar tooltips and About show the keys as they are.
+- Command palette (F2 or Ctrl+Shift+P, or the main menu): a box under the address bar that finds commands (by name,
+  other words, or initials: "nt" for New tab), open tabs, bookmarks and recent history (not in private windows), with
+  each command's keys, and always offers to go to or search for what was typed. Up, Down and Enter choose. Commands
+  that don't apply to the page shown are left out. Checked in a test copy: a changed New tab key (Ctrl+Shift+Y) works
+  from a page and Ctrl+T no longer does; Reset all brings Ctrl+T back in a page that was already open; the palette
+  lists commands with their keys and finds open tabs and commands; tabs moved to the side, selected, closed and opened
+  there, and shown as icons only; and a window started with tabs on the side opens its page. Choosing a palette row
+  with Enter or a click wasn't automated (UI Automation can only select a row).
 - Tab groups (FR-07): right-click a tab › Add to new group (a name and one of eight colours), Add to group, Remove from
   group, Rename or recolour, Ungroup, Close this group. `TabView` has no groups, so each member tab is tinted with the
   colour, the first one in the strip carries the name as a chip and the others a dot, and members are kept side by side.
@@ -208,10 +230,10 @@ Built and checked in the running app:
   updates itself and what doesn't, for the way the copy was installed: the web engine updates through Microsoft; the
   app updates through the Microsoft Store, or by installing a newer package over it when it came from a package file
   (it has no updater of its own and never checks for one).
-- Protected video (DRM): Netflix and Prime Video play in BrowsePocket now. Earlier tests failed (Prime Video's
+- Protected video (DRM): Netflix, Prime Video and JioHotstar play in BrowsePocket now. Earlier tests failed (Prime Video's
   `GetWidevineLicense` answered 403; Netflix showed E100/1044, "session expired" D7111-1957-205064 or a spinner;
   PlayReady failed with "Failed to initialize CDM"), so a bar offering "Open in Microsoft Edge" still shows on the
-  other streaming sites in `ProtectedVideo`, such as Disney+ and JioHotstar, which haven't been confirmed to play. The
+  other streaming sites in `ProtectedVideo`, such as Disney+ and Sony LIV, which haven't been confirmed to play. The
   menu offers Edge for any page. The bar isn't shown in private windows; the menu item there asks first, since Edge
   saves the page in its history.
 - Look-alike address warning (Settings › Privacy, on by default): before a page loads, an address made to pass for

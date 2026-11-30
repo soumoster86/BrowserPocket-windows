@@ -42,6 +42,7 @@ public sealed partial class BrowserWindow
             var hide = group is { Collapsed: true } && !first[i] && tab != _current;
             tab.Item.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
         }
+        RefreshSideTabs();
     }
 
     private void OnGroupChipTapped(string groupId) => ToggleGroupCollapsed(groupId);

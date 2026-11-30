@@ -16,10 +16,27 @@
             <!-- The toolbar moves here when the address bar is set to the bottom (Settings › Appearance). -->
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
+        <!-- Tabs on the side (Settings › Appearance): a column down the left; otherwise it takes no room. -->
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="SideTabsColumn" Width="0" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- With tabs on the side, the top row is only a title bar to drag the window by. -->
+        <Grid x:Name="TitleStrip" Grid.Row="0" Grid.ColumnSpan="2" Height="40" Visibility="Collapsed" Background="Transparent">
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                <FontIcon x:Name="TitleStripIcon" Glyph="&#xE774;" FontSize="14" Foreground="{ThemeResource PocketPrimary}" />
+                <TextBlock x:Name="TitleStripText" Text="BrowsePocket" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+
+        <!-- The tabs in a column (VerticalTabs.cs), shown instead of the strip above when chosen. -->
+        <Grid x:Name="SideTabs" Grid.Row="1" Grid.RowSpan="4" Visibility="Collapsed" Background="{ThemeResource PocketSurface}"
+              BorderBrush="{ThemeResource PocketOutline}" BorderThickness="0,1,1,0" />
 
         <!-- Tab strip in the title bar (W-01). Tab content is not hosted by the TabView: every
              WebView2 lives in ContentHostGrid, so switching tabs never re-creates a page. -->
-        <TabView x:Name="Tabs" Grid.Row="0"
+        <TabView x:Name="Tabs" Grid.Row="0" Grid.ColumnSpan="2"
                  IsAddTabButtonVisible="True" CanReorderTabs="True" CanDragTabs="True"
                  TabWidthMode="Equal" CloseButtonOverlayMode="OnPointerOver"
                  AddTabButtonClick="OnAddTabClick" TabCloseRequested="OnTabCloseRequested"
@@ -38,7 +55,7 @@
         </TabView>
 
         <!-- Toolbar -->
-        <Grid x:Name="ToolbarHost" Grid.Row="1" Padding="8,4,8,6" ColumnSpacing="2" Background="{ThemeResource PocketSurface}"
+        <Grid x:Name="ToolbarHost" Grid.Row="1" Grid.Column="1" Padding="8,4,8,6" ColumnSpacing="2" Background="{ThemeResource PocketSurface}"
               BorderBrush="{ThemeResource PocketOutline}" BorderThickness="0,0,0,1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -153,43 +170,45 @@
                 <FontIcon Glyph="&#xE712;" FontSize="16" />
                 <Button.Flyout>
                     <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnMainMenuOpening">
-                        <MenuFlyoutItem Text="New tab" KeyboardAcceleratorTextOverride="Ctrl+T" Click="OnNewTab" />
-                        <MenuFlyoutItem Text="New window" KeyboardAcceleratorTextOverride="Ctrl+N" Click="OnNewWindow" />
-                        <MenuFlyoutItem Text="New private window" KeyboardAcceleratorTextOverride="Ctrl+Shift+N" Click="OnNewPrivateWindow" />
-                        <MenuFlyoutItem x:Name="SplitMenuItem" Text="Split view" KeyboardAcceleratorTextOverride="Ctrl+Shift+E" Click="OnToggleSplit" />
-                        <MenuFlyoutItem Text="Search tabs…" KeyboardAcceleratorTextOverride="Ctrl+Shift+A" Click="OnTabSearch" />
+                        <MenuFlyoutItem Tag="newtab" Text="New tab" KeyboardAcceleratorTextOverride="Ctrl+T" Click="OnNewTab" />
+                        <MenuFlyoutItem Tag="newwindow" Text="New window" KeyboardAcceleratorTextOverride="Ctrl+N" Click="OnNewWindow" />
+                        <MenuFlyoutItem Tag="newprivate" Text="New private window" KeyboardAcceleratorTextOverride="Ctrl+Shift+N" Click="OnNewPrivateWindow" />
+                        <MenuFlyoutItem x:Name="SplitMenuItem" Tag="split" Text="Split view" KeyboardAcceleratorTextOverride="Ctrl+Shift+E" Click="OnToggleSplit" />
+                        <MenuFlyoutItem Tag="tabsearch" Text="Search tabs…" KeyboardAcceleratorTextOverride="Ctrl+Shift+A" Click="OnTabSearch" />
+                        <MenuFlyoutItem x:Name="VerticalTabsMenuItem" Tag="verticaltabs" Text="Show tabs on the side" Click="OnToggleVerticalTabs" />
+                        <MenuFlyoutItem Tag="palette" Text="Command palette…" KeyboardAcceleratorTextOverride="F2" Click="OnShowPalette" />
                         <MenuFlyoutItem Text="Tabs and memory…" Click="OnTabsMemory" />
-                        <MenuFlyoutItem x:Name="SavedSessionsMenuItem" Text="Saved sessions…" Click="OnSavedSessions" />
+                        <MenuFlyoutItem x:Name="SavedSessionsMenuItem" Tag="sessions" Text="Saved sessions…" Click="OnSavedSessions" />
                         <MenuFlyoutSeparator />
-                        <MenuFlyoutItem Text="History" KeyboardAcceleratorTextOverride="Ctrl+H" Click="OnOpenHistory" />
-                        <MenuFlyoutItem Text="Bookmarks" KeyboardAcceleratorTextOverride="Ctrl+Shift+O" Click="OnOpenBookmarks" />
-                        <MenuFlyoutItem Text="Downloads" KeyboardAcceleratorTextOverride="Ctrl+J" Click="OnOpenDownloadsLibrary" />
-                        <MenuFlyoutItem Text="Add to reading list" Click="OnAddToReadingList" />
+                        <MenuFlyoutItem Tag="history" Text="History" KeyboardAcceleratorTextOverride="Ctrl+H" Click="OnOpenHistory" />
+                        <MenuFlyoutItem Tag="bookmarks" Text="Bookmarks" KeyboardAcceleratorTextOverride="Ctrl+Shift+O" Click="OnOpenBookmarks" />
+                        <MenuFlyoutItem Tag="downloads" Text="Downloads" KeyboardAcceleratorTextOverride="Ctrl+J" Click="OnOpenDownloadsLibrary" />
+                        <MenuFlyoutItem Tag="readinglist" Text="Add to reading list" Click="OnAddToReadingList" />
                         <MenuFlyoutItem x:Name="AiSummariseItem" Text="Summarise this page (AI)" Click="OnAiSummarise" Visibility="Collapsed" />
                         <MenuFlyoutItem x:Name="AiAskItem" Text="Ask about this page (AI)…" Click="OnAiAsk" Visibility="Collapsed" />
                         <MenuFlyoutSeparator />
-                        <MenuFlyoutItem Text="Copy link" Click="OnCopyLink" />
-                        <MenuFlyoutItem Text="Share…" Click="OnShare" />
-                        <MenuFlyoutItem Text="Send to your phone (QR code)" Click="OnShowQr" />
-                        <MenuFlyoutItem x:Name="EdgeMenuItem" Text="Open in Microsoft Edge" Click="OnOpenInEdge" />
+                        <MenuFlyoutItem Tag="copylink" Text="Copy link" Click="OnCopyLink" />
+                        <MenuFlyoutItem Tag="share" Text="Share…" Click="OnShare" />
+                        <MenuFlyoutItem Tag="qr" Text="Send to your phone (QR code)" Click="OnShowQr" />
+                        <MenuFlyoutItem x:Name="EdgeMenuItem" Tag="edge" Text="Open in Microsoft Edge" Click="OnOpenInEdge" />
                         <MenuFlyoutSeparator />
-                        <MenuFlyoutItem Text="Print…" KeyboardAcceleratorTextOverride="Ctrl+P" Click="OnPrint" />
-                        <MenuFlyoutItem Text="Save page as PDF…" Click="OnSavePdf" />
-                        <MenuFlyoutItem x:Name="ScreenshotMenuItem" Text="Take screenshot…" KeyboardAcceleratorTextOverride="Ctrl+Shift+S" Click="OnScreenshot" />
-                        <MenuFlyoutItem Text="Find on page" KeyboardAcceleratorTextOverride="Ctrl+F" Click="OnFind" />
-                        <MenuFlyoutItem x:Name="ReadAloudMenuItem" Text="Read aloud" KeyboardAcceleratorTextOverride="Ctrl+Shift+U" Click="OnReadAloud" />
+                        <MenuFlyoutItem Tag="print" Text="Print…" KeyboardAcceleratorTextOverride="Ctrl+P" Click="OnPrint" />
+                        <MenuFlyoutItem Tag="pdf" Text="Save page as PDF…" Click="OnSavePdf" />
+                        <MenuFlyoutItem x:Name="ScreenshotMenuItem" Tag="screenshot" Text="Take screenshot…" KeyboardAcceleratorTextOverride="Ctrl+Shift+S" Click="OnScreenshot" />
+                        <MenuFlyoutItem Tag="find" Text="Find on page" KeyboardAcceleratorTextOverride="Ctrl+F" Click="OnFind" />
+                        <MenuFlyoutItem x:Name="ReadAloudMenuItem" Tag="readaloud" Text="Read aloud" KeyboardAcceleratorTextOverride="Ctrl+Shift+U" Click="OnReadAloud" />
                         <MenuFlyoutSeparator />
-                        <MenuFlyoutItem Text="Clear browsing data…" KeyboardAcceleratorTextOverride="Ctrl+Shift+Del" Click="OnClearData" />
-                        <MenuFlyoutItem Text="Settings" KeyboardAcceleratorTextOverride="Ctrl+," Click="OnOpenSettings" />
-                        <MenuFlyoutItem Text="About BrowsePocket" Click="OnOpenAbout" />
-                        <MenuFlyoutItem x:Name="LockMenuItem" Text="Lock BrowsePocket" Click="OnLockNow" Visibility="Collapsed" />
+                        <MenuFlyoutItem Tag="cleardata" Text="Clear browsing data…" KeyboardAcceleratorTextOverride="Ctrl+Shift+Delete" Click="OnClearData" />
+                        <MenuFlyoutItem Tag="settings" Text="Settings" KeyboardAcceleratorTextOverride="Ctrl+," Click="OnOpenSettings" />
+                        <MenuFlyoutItem Tag="about" Text="About BrowsePocket" Click="OnOpenAbout" />
+                        <MenuFlyoutItem x:Name="LockMenuItem" Tag="lock" Text="Lock BrowsePocket" Click="OnLockNow" Visibility="Collapsed" />
                     </MenuFlyout>
                 </Button.Flyout>
             </Button>
         </Grid>
 
         <!-- Bookmarks bar (W-06): the "Bookmarks bar" folder, with the ones that don't fit under the overflow button. -->
-        <StackPanel x:Name="AuxHost" Grid.Row="2">
+        <StackPanel x:Name="AuxHost" Grid.Row="2" Grid.Column="1">
         <!-- A newer web engine is installed: restart to use it (the engine fixes web security holes). -->
         <InfoBar x:Name="EngineBar" IsOpen="False" Severity="Warning" IsClosable="True" CornerRadius="0"
                  Title="Security update ready">
@@ -231,7 +250,7 @@
         </Grid>
         </StackPanel>
 
-        <Grid x:Name="ContentHostGrid" Grid.Row="3" Background="{ThemeResource PocketBackground}" AllowDrop="True" DragOver="OnContentDragOver" DragEnter="OnContentDragOver" Drop="OnContentDrop">
+        <Grid x:Name="ContentHostGrid" Grid.Row="3" Grid.Column="1" Background="{ThemeResource PocketBackground}" AllowDrop="True" DragOver="OnContentDragOver" DragEnter="OnContentDragOver" Drop="OnContentDrop">
             <!-- Split view: one column normally; with two panes, left | divider | right. -->
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="PaneCol0" Width="*" />
@@ -639,7 +658,7 @@
 
         <!-- Screenshot: the picture just taken, in place of the page (which is hidden meanwhile, so Windows' accessibility
              tools can reach these controls). Drag on the picture to keep only a part. -->
-        <Grid x:Name="ShotOverlay" Grid.Row="3" Visibility="Collapsed" Background="{ThemeResource PocketBackground}" KeyDown="OnShotKeyDown">
+        <Grid x:Name="ShotOverlay" Grid.Row="3" Grid.Column="1" Visibility="Collapsed" Background="{ThemeResource PocketBackground}" KeyDown="OnShotKeyDown">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -671,7 +690,7 @@
 
         <!-- App lock (FR-37): covers everything, tabs included, until the PIN or Windows Hello is given. -->
         <!-- The first-run welcome (FR-40): over everything but the lock. -->
-        <local:IntroOverlay x:Name="IntroScreen" Grid.RowSpan="5" Visibility="Collapsed" />
-        <local:LockOverlay x:Name="LockScreen" Grid.RowSpan="5" Visibility="Collapsed" />
+        <local:IntroOverlay x:Name="IntroScreen" Grid.RowSpan="5" Grid.ColumnSpan="2" Visibility="Collapsed" />
+        <local:LockOverlay x:Name="LockScreen" Grid.RowSpan="5" Grid.ColumnSpan="2" Visibility="Collapsed" />
     </Grid>
 </Window>

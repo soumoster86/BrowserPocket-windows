@@ -103,6 +103,15 @@ public sealed record Settings
     /// <summary>The https feed addresses to read; empty means the default (BBC News · World).</summary>
     public string[] NewsFeeds { get; init; } = [];
 
+    /// <summary>Show the tabs in a column down the left of the window instead of along the top (Windows only).</summary>
+    public bool VerticalTabs { get; init; }
+
+    /// <summary>The side column of tabs shows only their icons.</summary>
+    public bool VerticalTabsNarrow { get; init; }
+
+    /// <summary>Keyboard shortcuts the person changed: a command's id (see <c>Shortcuts</c>) and its keys, none for an empty list.</summary>
+    public Dictionary<string, string[]> Shortcuts { get; init; } = [];
+
     /// <summary>The home page's widgets in the order they show (ids from <c>Widgets</c>); empty for the default order.</summary>
     public string[] WidgetOrder { get; init; } = [];
 
